@@ -660,7 +660,7 @@ class _AccountPageState extends State<AccountPage> {
     final checked = verified?.checkedAt.toLocal();
     final profile = _profiles[identity];
     final avatar = profile?.avatarUrl;
-    final nickname = profile?.nickname.trim();
+    final nickname = profile?.nickname?.trim();
     final hasNickname = nickname != null && nickname.isNotEmpty;
     return Card(
       child: Padding(
