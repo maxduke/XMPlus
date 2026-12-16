@@ -3,6 +3,7 @@
 // Original source: https://github.com/bggRGjQaUbCoE/PiliPlus (GNU GPL v3).
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 
