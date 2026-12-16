@@ -2295,7 +2295,7 @@ class _ListeningPageState extends State<ListeningPage>
             Text(
               '我的收听',
               style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                fontSize: 30,
+                fontSize: constraints.maxWidth < 720 ? 22 : 30,
                 fontWeight: FontWeight.w600,
                 height: 1.3,
               ),

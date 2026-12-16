@@ -10,6 +10,7 @@ class AppTabButton extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     this.icon,
+    this.pill = false,
     super.key,
   });
 
@@ -17,6 +18,7 @@ class AppTabButton extends StatelessWidget {
   final bool selected;
   final VoidCallback? onPressed;
   final IconData? icon;
+  final bool pill;
 
   @override
   Widget build(BuildContext context) {
@@ -38,24 +40,39 @@ class AppTabButton extends StatelessWidget {
           onPressed: onPressed,
           style:
               TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                foregroundColor: selected
-                    ? colors.primary
-                    : colors.onSurfaceVariant,
-                backgroundColor: selected
-                    ? colors.primary.withValues(alpha: .055)
+                minimumSize: pill ? const Size(40, 32) : const Size(44, 40),
+                padding: pill
+                    ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+                    : const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: pill
+                    ? (selected
+                          ? colors.onSecondaryContainer
+                          : colors.onSurfaceVariant)
+                    : (selected ? colors.primary : colors.onSurfaceVariant),
+                backgroundColor: pill
+                    ? (selected
+                          ? colors.secondaryContainer
+                          : colors.surfaceContainerHigh.withValues(alpha: 0.6))
                     : Colors.transparent,
-                textStyle: theme.textTheme.labelLarge?.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                textStyle: pill
+                    ? theme.textTheme.labelMedium?.copyWith(
+                        fontSize: 13,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      )
+                    : theme.textTheme.labelLarge?.copyWith(
+                        fontSize: 15,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                shape: pill
+                    ? const StadiumBorder()
+                    : RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
               ).copyWith(
                 animationDuration: duration,
                 overlayColor: WidgetStateProperty.resolveWith((states) {
@@ -105,29 +122,31 @@ class AppTabButton extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: 22,
-                height: 3,
-                child: AnimatedScale(
-                  scale: selected ? 1 : .6,
-                  duration: duration,
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedOpacity(
-                    opacity: selected ? 1 : 0,
+              if (!pill) ...[
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: 20,
+                  height: 3,
+                  child: AnimatedScale(
+                    scale: selected ? 1 : .6,
                     duration: duration,
                     curve: Curves.easeOutCubic,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: onPressed == null
-                            ? colors.onSurface.withValues(alpha: .38)
-                            : colors.primary,
-                        borderRadius: BorderRadius.circular(2),
+                    child: AnimatedOpacity(
+                      opacity: selected ? 1 : 0,
+                      duration: duration,
+                      curve: Curves.easeOutCubic,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: onPressed == null
+                              ? colors.onSurface.withValues(alpha: .38)
+                              : colors.primary,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

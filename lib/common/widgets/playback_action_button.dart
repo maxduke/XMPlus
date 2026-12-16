@@ -12,6 +12,7 @@ class PlaybackActionButton extends StatelessWidget {
     required this.onPressed,
     this.tooltip,
     this.size = 64,
+    this.visualSize,
     this.emphasized = false,
     this.showLabel = true,
     this.failureKey,
@@ -25,6 +26,7 @@ class PlaybackActionButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final String? tooltip;
   final double size;
+  final double? visualSize;
   final bool emphasized;
   final bool showLabel;
 
@@ -94,7 +96,10 @@ class PlaybackActionButton extends StatelessWidget {
     final textStyle =
         theme.textTheme.labelMedium ?? const TextStyle(fontSize: 12);
     final fontSize = textStyle.fontSize ?? 12;
-    final iconSize = 20 + (size - 48) / 4;
+    final compactVisual = !showLabel && visualSize != null;
+    final iconSize = compactVisual && visualSize! <= 40
+        ? 20.0
+        : 20 + (size - 48) / 4;
     final extent = math.max(
       48.0,
       showLabel
@@ -110,94 +115,99 @@ class PlaybackActionButton extends StatelessWidget {
       child: _PlaybackFailureFeedback(failureKey: failureKey, child: icon),
     );
 
+    final button = TextButton(
+      onPressed: onPressed,
+      style:
+          TextButton.styleFrom(
+            foregroundColor: emphasized
+                ? colors.onPrimary
+                : colors.onSurfaceVariant,
+            backgroundColor: emphasized ? colors.primary : null,
+            disabledBackgroundColor: emphasized
+                ? colors.onSurface.withValues(alpha: 0.12)
+                : null,
+            padding: EdgeInsets.all(compactVisual ? 2 : 4),
+            minimumSize: compactVisual ? Size.square(visualSize!) : Size.zero,
+            fixedSize: compactVisual ? Size.square(visualSize!) : null,
+            maximumSize: compactVisual
+                ? Size.square(visualSize!)
+                : Size.infinite,
+            tapTargetSize: compactVisual
+                ? MaterialTapTargetSize.padded
+                : MaterialTapTargetSize.shrinkWrap,
+            textStyle: textStyle,
+            shape: showLabel
+                ? RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  )
+                : const CircleBorder(),
+          ).copyWith(
+            animationDuration: duration,
+            shadowColor: WidgetStatePropertyAll(
+              colors.primary.withValues(alpha: .18),
+            ),
+            elevation: WidgetStateProperty.resolveWith((states) {
+              AppLog.instance.trace(
+                "lib/common/widgets/playback_action_button.dart::PlaybackActionButton.build.closure#1",
+              );
+
+              if (!emphasized ||
+                  states.contains(WidgetState.disabled) ||
+                  states.contains(WidgetState.pressed)) {
+                return 0.0;
+              }
+              return states.contains(WidgetState.hovered) ? 2.5 : 1.0;
+            }),
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              AppLog.instance.trace(
+                "lib/common/widgets/playback_action_button.dart::PlaybackActionButton.build.closure#2",
+              );
+
+              final color = emphasized ? colors.onPrimary : colors.primary;
+              if (states.contains(WidgetState.focused)) {
+                return color.withValues(alpha: .12);
+              }
+              if (states.contains(WidgetState.pressed)) {
+                return color.withValues(alpha: .1);
+              }
+              return color.withValues(
+                alpha: states.contains(WidgetState.hovered) ? .045 : 0,
+              );
+            }),
+            side: WidgetStateProperty.resolveWith((states) {
+              AppLog.instance.trace(
+                "lib/common/widgets/playback_action_button.dart::PlaybackActionButton.build.closure#3",
+              );
+
+              return BorderSide(
+                color: states.contains(WidgetState.focused)
+                    ? colors.primary.withValues(alpha: .6)
+                    : Colors.transparent,
+              );
+            }),
+          ),
+      child: showLabel
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                iconWidget,
+                const SizedBox(height: 2),
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            )
+          : Semantics(label: label, child: iconWidget),
+    );
+
     return Tooltip(
       message: tooltip ?? label,
-      child: SizedBox.square(
-        dimension: extent,
-        child: TextButton(
-          onPressed: onPressed,
-          style:
-              TextButton.styleFrom(
-                foregroundColor: emphasized
-                    ? colors.onPrimary
-                    : colors.onSurfaceVariant,
-                backgroundColor: emphasized ? colors.primary : null,
-                disabledBackgroundColor: emphasized
-                    ? colors.onSurface.withValues(alpha: 0.12)
-                    : null,
-                padding: const EdgeInsets.all(4),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: textStyle,
-                shape: showLabel
-                    ? RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      )
-                    : const CircleBorder(),
-              ).copyWith(
-                animationDuration: duration,
-                shadowColor: WidgetStatePropertyAll(
-                  colors.primary.withValues(alpha: .18),
-                ),
-                elevation: WidgetStateProperty.resolveWith((states) {
-                  AppLog.instance.trace(
-                    "lib/common/widgets/playback_action_button.dart::PlaybackActionButton.build.closure#1",
-                  );
-
-                  if (!emphasized ||
-                      states.contains(WidgetState.disabled) ||
-                      states.contains(WidgetState.pressed)) {
-                    return 0.0;
-                  }
-                  return states.contains(WidgetState.hovered) ? 2.5 : 1.0;
-                }),
-                overlayColor: WidgetStateProperty.resolveWith((states) {
-                  AppLog.instance.trace(
-                    "lib/common/widgets/playback_action_button.dart::PlaybackActionButton.build.closure#2",
-                  );
-
-                  final color = emphasized ? colors.onPrimary : colors.primary;
-                  if (states.contains(WidgetState.focused)) {
-                    return color.withValues(alpha: .12);
-                  }
-                  if (states.contains(WidgetState.pressed)) {
-                    return color.withValues(alpha: .1);
-                  }
-                  return color.withValues(
-                    alpha: states.contains(WidgetState.hovered) ? .045 : 0,
-                  );
-                }),
-                side: WidgetStateProperty.resolveWith((states) {
-                  AppLog.instance.trace(
-                    "lib/common/widgets/playback_action_button.dart::PlaybackActionButton.build.closure#3",
-                  );
-
-                  return BorderSide(
-                    color: states.contains(WidgetState.focused)
-                        ? colors.primary.withValues(alpha: .6)
-                        : Colors.transparent,
-                  );
-                }),
-              ),
-          child: showLabel
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    iconWidget,
-                    const SizedBox(height: 2),
-                    Flexible(
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                )
-              : Semantics(label: label, child: iconWidget),
-        ),
-      ),
+      child: compactVisual ? button : SizedBox.square(dimension: extent, child: button),
     );
   }
 }

@@ -789,7 +789,15 @@ class _MyAppState extends State<MyApp> with WindowListener {
         return CustomMultiChildLayout(
           delegate: _PlayerLayoutDelegate(expanded: route != null),
           children: [
-            LayoutId(id: 'navigator', child: navigator),
+            LayoutId(
+              id: 'navigator',
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom:
+                    route == null && (showNavigation || _miniRoute == null),
+                child: navigator,
+              ),
+            ),
             if (showNavigation)
               LayoutId(
                 id: 'navigation',
