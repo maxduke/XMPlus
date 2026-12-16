@@ -1,0 +1,36 @@
+{
+  "name": "XMPlus",
+  "identifier": "teikengstudio.xmplus.source",
+  "subtitle": "XMPlus 喜马拉雅收听与下载客户端",
+  "sourceURL": "https://raw.githubusercontent.com/maxduke/XMPlus/altstore/apps.json",
+  "iconURL": "https://raw.githubusercontent.com/maxduke/XMPlus/main/assets/branding/xmplus.png",
+  "tintColor": "#245C56",
+  "apps": [
+    {
+      "name": "XMPlus",
+      "bundleIdentifier": "teikengstudio.xmplus",
+      "developerName": "teikengstudio",
+      "subtitle": "喜马拉雅收听与下载客户端",
+      "localizedDescription": "喜马拉雅收听与离线下载客户端，支持后台音频播放、锁屏控制、听单同步与原格式离线缓存。",
+      "iconURL": "https://raw.githubusercontent.com/maxduke/XMPlus/main/assets/branding/xmplus.png",
+      "tintColor": "#245C56",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "1.3.1",
+          "date": "2026-12-16T13:06:05Z",
+          "localizedDescription": "- 新增 iOS 支持，提供未签名安装包构建并适配锁屏控制、后台音频、日志导出与原格式下载。\n- 优化图标与页面渲染性能，减少待机时的后台刷新开销，加快继续收听响应速度。\n- 修复移动端底部导航栏上方留白、迷你播放条按钮比例以及发现页标签重复与错位问题。\n- 完善全屏播放页、听单下拉刷新、片头片尾快捷保存与下载任务快捷暂停体验。\n- 优化深色主题配色一致性、弹窗手势拖拽以及各类设置与提示文案。",
+          "downloadURL": "https://github.com/maxduke/XMPlus/releases/download/v1.3.1/XMPlus-1.3.1-ios-arm64-unsigned.ipa",
+          "size": 34345431,
+          "minOSVersion": "15.0",
+          "sha256": "25b61c3d13afd4d46deb24a22eb43de655c056465d41e340084aa1e904ead06d"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
