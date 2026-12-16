@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../common/widgets/app_icon.dart';
@@ -177,6 +179,7 @@ Future<void> showQuickPlaybackSettings(
   await showLocalPanel<void>(
     context: context,
     title: skipOnly ? '跳过片头片尾' : '播放选项',
+    enableDrag: false,
     builder: (context) {
       AppLog.instance.trace(
         "lib/pages/playback_settings_page.dart::showQuickPlaybackSettings.closure#1",
@@ -981,13 +984,9 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                             AppLog.instance.trace(
                               'lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#6',
                             );
-                            setState(() {
-                              AppLog.instance.trace(
-                                'lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#6.closure#1',
-                              );
-                              _integerDrafts[key] = '$seconds';
-                              _integerDraftRevision++;
-                            });
+                            _integerDrafts[key] = '$seconds';
+                            _integerDraftRevision++;
+                            unawaited(_save(key, seconds));
                           },
                     visualDensity: VisualDensity.compact,
                   ),
@@ -999,7 +998,12 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
     );
   }
 
-  Widget _toggle(String key, String title, bool value) {
+  Widget _toggle(
+    String key,
+    String title,
+    bool value, {
+    bool invert = false,
+  }) {
     AppLog.instance.trace(
       "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._toggle",
     );
@@ -1010,14 +1014,14 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
           key: ValueKey(key),
           title: Text(title),
           subtitle: Text(_source(key)),
-          value: value,
+          value: invert ? !value : value,
           onChanged: _busy
               ? null
-              : (value) {
+              : (next) {
                   AppLog.instance.trace(
                     "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._toggle.closure#1",
                   );
-                  _save(key, value);
+                  _save(key, invert ? !next : next);
                 },
         ),
         Padding(padding: const EdgeInsets.only(left: 16), child: _inherit(key)),
@@ -1469,13 +1473,15 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                       _section('历史恢复', [
                         _toggle(
                           'disableLocalResume',
-                          '禁用本地恢复',
+                          '本地播放进度恢复',
                           resolved.disableLocalResume,
+                          invert: true,
                         ),
                         _toggle(
                           'disableCloudResume',
-                          '禁用云端恢复',
+                          '云端播放进度恢复',
                           resolved.disableCloudResume,
+                          invert: true,
                         ),
                       ]),
                       _section('历史同步', [
@@ -1675,6 +1681,7 @@ Future<void> showSleepTimerDialog(
     context: context,
     title: startTimer ? '定时关闭' : '定时关闭偏好',
     height: 600,
+    enableDrag: false,
     builder: (_) {
       AppLog.instance.trace(
         "lib/pages/playback_settings_page.dart::showSleepTimerDialog.closure#1",

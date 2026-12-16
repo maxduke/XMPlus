@@ -548,6 +548,7 @@ class UpdateService extends ChangeNotifier {
     // A GitHub cooldown must not block the independent website request.
     final retryAt = _githubRetryAt ?? _preferences['githubRetryAt'];
     if (retryAt is int && retryAt > DateTime.now().millisecondsSinceEpoch) {
+      if (selected == UpdateSource.automatic) return _xinLatest();
       throw const _GitHubDeferred();
     }
     try {
@@ -559,13 +560,19 @@ class UpdateService extends ChangeNotifier {
           (response.statusCode == 403 || response.statusCode == 429)) {
         _githubRetryAt = _githubRetryDeadline(response.headers);
         if (!_disposed) await _save({'githubRetryAt': _githubRetryAt});
+        if (selected == UpdateSource.automatic) return _xinLatest();
         throw const _GitHubDeferred();
       }
-      // Only failure to establish a connection triggers the automatic fallback.
-      // HTTP failures, TLS errors and response timeouts stay on the chosen source.
+      // Network/connection failures in automatic mode fall back to Xin mirror.
       if (selected != UpdateSource.automatic ||
-          failure.type != DioExceptionType.connectionTimeout)
+          !const {
+            DioExceptionType.connectionTimeout,
+            DioExceptionType.connectionError,
+            DioExceptionType.receiveTimeout,
+            DioExceptionType.sendTimeout,
+          }.contains(failure.type)) {
         rethrow;
+      }
       return _xinLatest();
     }
   }
@@ -987,17 +994,18 @@ class UpdateService extends ChangeNotifier {
                         release.notes.isEmpty ? '此版本未提供更新说明。' : release.notes,
                       ),
                       const SizedBox(height: 8),
-                      LocalOnlyInteraction(
-                        child: TextButton(
-                          onPressed: () {
-                            AppLog.instance.trace(
-                              'lib/services/update_service.dart::UpdateService.check.closure#1.closure#1.closure#1',
-                            );
-                            Navigator.pop(dialogContext, _UpdateAction.page);
-                          },
-                          child: const Text('查看官方发布页'),
+                      if (!Platform.isIOS)
+                        LocalOnlyInteraction(
+                          child: TextButton(
+                            onPressed: () {
+                              AppLog.instance.trace(
+                                'lib/services/update_service.dart::UpdateService.check.closure#1.closure#1.closure#1',
+                              );
+                              Navigator.pop(dialogContext, _UpdateAction.page);
+                            },
+                            child: const Text('查看官方发布页'),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -1031,9 +1039,14 @@ class UpdateService extends ChangeNotifier {
                       AppLog.instance.trace(
                         'lib/services/update_service.dart::UpdateService.check.closure#1.closure#1.closure#4',
                       );
-                      Navigator.pop(dialogContext, _UpdateAction.download);
+                      Navigator.pop(
+                        dialogContext,
+                        Platform.isIOS
+                            ? _UpdateAction.page
+                            : _UpdateAction.download,
+                      );
                     },
-                    child: const Text('下载更新'),
+                    child: Text(Platform.isIOS ? '前往发布页' : '下载更新'),
                   ),
                 ),
               ],

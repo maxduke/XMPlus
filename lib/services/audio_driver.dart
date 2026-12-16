@@ -307,7 +307,9 @@ class MediaKitAudioDriver implements AudioDriver {
       "lib/services/audio_driver.dart::MediaKitAudioDriver._run",
     );
 
-    if (!Platform.isAndroid) return _perform(operation, action, arguments);
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      return _perform(operation, action, arguments);
+    }
     final result = _commands.then((_) async {
       AppLog.instance.trace(
         "lib/services/audio_driver.dart::MediaKitAudioDriver._run.closure#1",
@@ -384,6 +386,7 @@ class MediaKitAudioDriver implements AudioDriver {
     // Android 15+ can reject a new focus request while the app is in the
     // background. A user pause may keep an existing grant until playback ends.
     _retainFocusOnPause =
+        Platform.isAndroid &&
         (await DeviceInfoPlugin().androidInfo).version.sdkInt >= 35;
     if (_closed) return session;
     _session = session;
@@ -465,7 +468,7 @@ class MediaKitAudioDriver implements AudioDriver {
 
     final player = _player;
     if (player == null || !_canPlay(intent)) return AudioPlayResult.cancelled;
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       final session = await _audioSession();
       if (!_canPlay(intent)) return AudioPlayResult.cancelled;
       // audio_session reuses an existing native request, including while a
@@ -488,7 +491,7 @@ class MediaKitAudioDriver implements AudioDriver {
       if (!_canPlay(intent)) return AudioPlayResult.cancelled;
     }
     await player.play();
-    if (Platform.isAndroid && !_canPlay(intent)) {
+    if ((Platform.isAndroid || Platform.isIOS) && !_canPlay(intent)) {
       await player.pause();
       return AudioPlayResult.cancelled;
     }

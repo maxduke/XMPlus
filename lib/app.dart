@@ -3,6 +3,7 @@
 // Source: https://github.com/bggRGjQaUbCoE/PiliPlus
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -95,6 +96,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
   Future<void>? _closeWork;
   bool _exitPending = false, _choosingCloseAction = false;
   String? _windowCloseError;
+  DateTime? _lastBackAt;
 
   @override
   void initState() {
@@ -475,7 +477,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
           await AppLog.instance.close();
           if (Platform.isAndroid) {
             await SystemNavigator.pop();
-          } else {
+          } else if (!Platform.isIOS) {
             await windowManager.setPreventClose(false);
             await windowManager.close();
           }
@@ -728,11 +730,13 @@ class _MyAppState extends State<MyApp> with WindowListener {
 
   Widget _buildPlayerLayout(BuildContext context, Widget navigator) {
     AppLog.instance.trace('lib/app.dart::_MyAppState._buildPlayerLayout');
-    final android = Theme.of(context).platform == TargetPlatform.android;
-    final route = android ? _playerRoutes.playerTransition : null;
+    final platform = Theme.of(context).platform;
+    final mobile =
+        platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+    final route = mobile ? _playerRoutes.playerTransition : null;
     final blocked = _playerRoutes.current is PopupRoute || route != null;
     final showNavigation =
-        android &&
+        mobile &&
         _playerRoutes.shellVisible &&
         MediaQuery.sizeOf(context).width -
                 MediaQuery.paddingOf(context).horizontal <
@@ -750,7 +754,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
               key: _playerReturnTarget,
               runtime: widget.runtime,
               navigatorKey: _navigator,
-              onExpand: !android
+              onExpand: !mobile
                   ? null
                   : () {
                       AppLog.instance.trace(
@@ -762,18 +766,13 @@ class _MyAppState extends State<MyApp> with WindowListener {
                           returnTarget: _playerReturnTarget,
                         ),
                       );
-                      setState(() {
-                        AppLog.instance.trace(
-                          'lib/app.dart::_MyAppState._buildPlayerLayout.closure#1.closure#1',
-                        );
-                      });
                     },
             ),
           ),
         ),
       ),
     );
-    if (!android) {
+    if (!mobile) {
       return Column(
         children: [
           Expanded(child: navigator),
@@ -790,7 +789,15 @@ class _MyAppState extends State<MyApp> with WindowListener {
         return CustomMultiChildLayout(
           delegate: _PlayerLayoutDelegate(expanded: route != null),
           children: [
-            LayoutId(id: 'navigator', child: navigator),
+            LayoutId(
+              id: 'navigator',
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom:
+                    route == null && (showNavigation || _miniRoute == null),
+                child: navigator,
+              ),
+            ),
             if (showNavigation)
               LayoutId(
                 id: 'navigation',
@@ -926,7 +933,27 @@ class _MyAppState extends State<MyApp> with WindowListener {
                 "lib/app.dart::_MyAppState.build.closure#1.closure#2",
               );
 
-              if (!didPop && Platform.isAndroid) unawaited(onCloseRequested());
+              if (didPop || !Platform.isAndroid) return;
+              if (_shellIndex.value != 0) {
+                _selectShellPage(0);
+                return;
+              }
+              final now = DateTime.now();
+              if (_lastBackAt == null ||
+                  now.difference(_lastBackAt!) > const Duration(seconds: 2)) {
+                _lastBackAt = now;
+                _messenger.currentState
+                  ?..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(
+                      content: Text('再按一次退出'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                return;
+              }
+              _lastBackAt = null;
+              unawaited(onCloseRequested());
             },
             child: ShellPage(
               appearance: _appearance,
@@ -934,7 +961,8 @@ class _MyAppState extends State<MyApp> with WindowListener {
               updates: _updates,
               navigationIndex: _shellIndex,
               externalBottomNavigation:
-                  defaultTargetPlatform == TargetPlatform.android,
+                  defaultTargetPlatform == TargetPlatform.android ||
+                  defaultTargetPlatform == TargetPlatform.iOS,
               onMiniPlayer: Platform.isWindows
                   ? () {
                       AppLog.instance.trace(
@@ -990,12 +1018,12 @@ class _PlayerLayoutDelegate extends MultiChildLayoutDelegate {
         BoxConstraints(
           minWidth: size.width,
           maxWidth: size.width,
-          maxHeight: size.height - navigationHeight,
+          maxHeight: math.max(0.0, size.height - navigationHeight),
         ),
       ).height;
       positionChild(
         'player',
-        Offset(0, size.height - navigationHeight - barHeight),
+        Offset(0, math.max(0.0, size.height - navigationHeight - barHeight)),
       );
     }
     layoutChild(
@@ -1003,7 +1031,10 @@ class _PlayerLayoutDelegate extends MultiChildLayoutDelegate {
       BoxConstraints.tight(
         Size(
           size.width,
-          expanded ? size.height : size.height - navigationHeight - barHeight,
+          math.max(
+            0.0,
+            expanded ? size.height : size.height - navigationHeight - barHeight,
+          ),
         ),
       ),
     );

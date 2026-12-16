@@ -41,7 +41,6 @@ class AlbumBulkDownloadPage extends StatefulWidget {
 class _AlbumBulkDownloadPageState extends State<AlbumBulkDownloadPage> {
   static const _pageSize = 200;
   static const _groupSize = _pageSize;
-  static const _red = Color(0xfff14f50);
   final _scroll = ScrollController(keepScrollOffset: false);
   static const _centerKey = ValueKey('bulk-download-center');
   final _pages = <int, AlbumPage>{};
@@ -1056,13 +1055,14 @@ class _AlbumBulkDownloadPageState extends State<AlbumBulkDownloadPage> {
     AppLog.instance.trace(
       "lib/pages/album_bulk_download_page.dart::_AlbumBulkDownloadPageState._selection",
     );
+    final colors = Theme.of(context).colorScheme;
     return Semantics(
       label: label,
       checked: selected,
       child: IconButton(
         tooltip: label,
         onPressed: onPressed,
-        color: _red,
+        color: colors.primary,
         icon: AppIcon(
           selected
               ? Icons.check_circle
@@ -1070,8 +1070,8 @@ class _AlbumBulkDownloadPageState extends State<AlbumBulkDownloadPage> {
               ? Icons.remove_circle
               : Icons.radio_button_unchecked,
           color: selected || partial
-              ? _red
-              : Theme.of(context).colorScheme.outline.withValues(alpha: .55),
+              ? colors.primary
+              : colors.outline.withValues(alpha: .55),
           size: 22,
         ),
       ),
@@ -1351,10 +1351,12 @@ class _AlbumBulkDownloadPageState extends State<AlbumBulkDownloadPage> {
                       },
                 style: TextButton.styleFrom(
                   foregroundColor: active
-                      ? _red
+                      ? Theme.of(context).colorScheme.primary
                       : Theme.of(context).colorScheme.onSurface,
                   backgroundColor: active
-                      ? _red.withValues(alpha: .09)
+                      ? Theme.of(
+                          context,
+                        ).colorScheme.primary.withValues(alpha: .10)
                       : Theme.of(context).colorScheme.surfaceContainerLow,
                   shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -1442,10 +1444,14 @@ class _AlbumBulkDownloadPageState extends State<AlbumBulkDownloadPage> {
             FilledButton(
               onPressed: _blocked || _total == 0 ? null : _chooseRange,
               style: FilledButton.styleFrom(
-                backgroundColor: _red,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: _red.withValues(alpha: .30),
-                disabledForegroundColor: Colors.white,
+                backgroundColor: Theme.of(context).colorScheme.primary,
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                disabledBackgroundColor: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: .30),
+                disabledForegroundColor: Theme.of(
+                  context,
+                ).colorScheme.onPrimary.withValues(alpha: .70),
                 minimumSize: const Size(0, 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -1454,11 +1460,11 @@ class _AlbumBulkDownloadPageState extends State<AlbumBulkDownloadPage> {
                 shape: const StadiumBorder(),
               ),
               child: _submitting
-                  ? const SizedBox.square(
+                  ? SizedBox.square(
                       dimension: 22,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.onPrimary,
                       ),
                     )
                   : Text(

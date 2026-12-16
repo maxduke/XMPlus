@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -234,7 +235,7 @@ class _BackupPageState extends State<BackupPage> {
       final length = await file.length();
       if (!_operationActive) return;
       if (length != null && length > ConfigArchive.maxBytes) {
-        throw const ConfigArchiveException('备份超过 64 MiB');
+        throw const ConfigArchiveException('备份超过 64 MB');
       }
       // A bounded stream also handles providers which do not report file length.
       final bytes = BytesBuilder(copy: false);
@@ -244,7 +245,7 @@ class _BackupPageState extends State<BackupPage> {
           if (!_operationActive) return;
           final chunk = stream.current;
           if (bytes.length + chunk.length > ConfigArchive.maxBytes) {
-            throw const ConfigArchiveException('备份超过 64 MiB');
+            throw const ConfigArchiveException('备份超过 64 MB');
           }
           bytes.add(chunk);
         }
@@ -260,6 +261,10 @@ class _BackupPageState extends State<BackupPage> {
       if (!_operationActive) return;
       final replacements = <String, String>{};
       for (final oldRoot in draft.missingDirectories) {
+        if (Platform.isIOS) {
+          replacements[oldRoot] = await widget.runtime.downloadRoot();
+          continue;
+        }
         if (!await _confirm(
           '下载目录已失效',
           Text('原目录：$oldRoot\n请选择新的下载目录；旧音频和缓存不会自动复制。'),

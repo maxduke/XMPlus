@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../../services/app_log.dart';
@@ -41,34 +42,79 @@ class AppIcon extends Icon {
         child: SizedBox.square(dimension: iconSize),
       );
     }
-    final iconColor = color ?? theme.color!;
+    final paused = _pausedShape(data);
+    if (paused == null && appIconPaths[data] == null) {
+      return super.build(context);
+    }
+    final iconColor = color ?? theme.color ?? IconThemeData.fallback().color!;
+    final effectiveColor = iconColor.withValues(
+      alpha: iconColor.a * (theme.opacity ?? 1),
+    );
+    final effectiveShadows = shadows ?? theme.shadows;
+    final effectiveBlend = blendMode ?? BlendMode.srcOver;
+    final mirrored = data.matchTextDirection && direction == TextDirection.rtl;
     return Semantics(
       label: semanticLabel,
       child: ExcludeSemantics(
         child: SizedBox.square(
           dimension: iconSize,
-          child: Center(
-            child: SizedBox.square(
-              dimension: iconSize,
-              child: _VectorIcon(
-                icon: data,
-                color: iconColor.withValues(
-                  alpha: iconColor.a * (theme.opacity ?? 1),
+          child: paused != null
+              ? _PlaybackMorphIcon(
+                  paused: paused,
+                  color: effectiveColor,
+                  shadows: effectiveShadows,
+                  blendMode: effectiveBlend,
+                  mirrored: mirrored,
+                )
+              : CustomPaint(
+                  painter: _StaticIconPainter(
+                    paths: _pathsFor(data),
+                    evenOddPath: _styleFor(data) == _VectorStyle.evenOddFill
+                        ? _evenOddPathFor(data)
+                        : null,
+                    style: _styleFor(data),
+                    color: effectiveColor,
+                    shadows: effectiveShadows,
+                    blendMode: effectiveBlend,
+                    mirrored: mirrored,
+                  ),
                 ),
-                shadows: shadows ?? theme.shadows,
-                blendMode: blendMode ?? BlendMode.srcOver,
-                mirrored:
-                    data.matchTextDirection && direction == TextDirection.rtl,
-              ),
-            ),
-          ),
         ),
       ),
     );
   }
 }
 
+enum _VectorStyle {
+  stroke,
+  boldStroke,
+  fillAndStroke,
+  fillFirstAndStroke,
+  evenOddFill,
+}
+
+_VectorStyle _styleFor(IconData icon) {
+  AppLog.instance.trace('lib/common/widgets/app_icon.dart::_styleFor');
+  return switch (icon) {
+    Icons.favorite_rounded || Icons.star_rounded => _VectorStyle.fillAndStroke,
+    Icons.thumb_up ||
+    Icons.thumb_up_rounded => _VectorStyle.fillFirstAndStroke,
+    Icons.settings ||
+    Icons.play_circle_fill_rounded => _VectorStyle.evenOddFill,
+    Icons.timer ||
+    Icons.home ||
+    Icons.headphones ||
+    Icons.headphones_rounded ||
+    Icons.download ||
+    Icons.check_circle ||
+    Icons.remove_circle ||
+    Icons.verified_rounded => _VectorStyle.boldStroke,
+    _ => _VectorStyle.stroke,
+  };
+}
+
 final _pathCache = <IconData, List<Path>>{};
+final _evenOddPathCache = <IconData, Path>{};
 
 List<Path> _pathsFor(IconData icon) {
   AppLog.instance.trace('lib/common/widgets/app_icon.dart::_pathsFor');
@@ -151,6 +197,17 @@ List<Path> _pathsFor(IconData icon) {
   return _pathCache[icon] = paths;
 }
 
+Path _evenOddPathFor(IconData icon) {
+  AppLog.instance.trace('lib/common/widgets/app_icon.dart::_evenOddPathFor');
+  final cached = _evenOddPathCache[icon];
+  if (cached != null) return cached;
+  final combined = Path()..fillType = PathFillType.evenOdd;
+  for (final part in _pathsFor(icon)) {
+    combined.addPath(part, Offset.zero);
+  }
+  return _evenOddPathCache[icon] = combined;
+}
+
 bool? _pausedShape(IconData icon) {
   AppLog.instance.trace('lib/common/widgets/app_icon.dart::_pausedShape');
   return switch (icon) {
@@ -166,110 +223,205 @@ bool? _pausedShape(IconData icon) {
   };
 }
 
-class _VectorIcon extends StatefulWidget {
-  const _VectorIcon({
-    required this.icon,
+class _StaticIconPainter extends CustomPainter {
+  _StaticIconPainter({
+    required this.paths,
+    required this.evenOddPath,
+    required this.style,
     required this.color,
     required this.shadows,
     required this.blendMode,
     required this.mirrored,
-  });
+  }) {
+    AppLog.instance.trace(
+      'lib/common/widgets/app_icon.dart::_StaticIconPainter.new',
+    );
+  }
 
-  final IconData icon;
+  final List<Path> paths;
+  final Path? evenOddPath;
+  final _VectorStyle style;
   final Color color;
   final List<Shadow>? shadows;
   final BlendMode blendMode;
   final bool mirrored;
 
   @override
-  State<_VectorIcon> createState() {
+  void paint(Canvas canvas, Size size) {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIcon.createState',
+      'lib/common/widgets/app_icon.dart::_StaticIconPainter.paint',
     );
-    return _VectorIconState();
+    if (size.isEmpty) return;
+    final unit = math.min(size.width, size.height) / 24;
+    final strokeWidth = switch (style) {
+      _VectorStyle.boldStroke => 2.25,
+      _VectorStyle.fillAndStroke || _VectorStyle.fillFirstAndStroke => 1.5,
+      _ => 1.8,
+    };
+    final strokePaint = Paint()
+      ..color = color
+      ..blendMode = blendMode
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fillPaint = Paint()
+      ..color = color
+      ..blendMode = blendMode
+      ..style = PaintingStyle.fill;
+
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(unit * (mirrored ? -1 : 1), unit);
+    canvas.translate(-12, -12);
+
+    void drawArtwork(Paint stroke, Paint fill) {
+      AppLog.instance.trace(
+        'lib/common/widgets/app_icon.dart::_StaticIconPainter.paint.drawArtwork',
+      );
+      switch (style) {
+        case _VectorStyle.stroke || _VectorStyle.boldStroke:
+          for (final path in paths) {
+            canvas.drawPath(path, stroke);
+          }
+        case _VectorStyle.fillAndStroke:
+          for (final path in paths) {
+            canvas.drawPath(path, fill);
+            canvas.drawPath(path, stroke);
+          }
+        case _VectorStyle.fillFirstAndStroke:
+          if (paths.isNotEmpty) {
+            canvas.drawPath(paths.first, fill);
+          }
+          for (final path in paths) {
+            canvas.drawPath(path, stroke);
+          }
+        case _VectorStyle.evenOddFill:
+          if (evenOddPath != null) {
+            canvas.drawPath(evenOddPath!, fill);
+          }
+      }
+    }
+
+    if (shadows != null) {
+      for (final shadow in shadows!) {
+        final mask = shadow.blurRadius == 0
+            ? null
+            : MaskFilter.blur(
+                BlurStyle.normal,
+                Shadow.convertRadiusToSigma(shadow.blurRadius) / unit,
+              );
+        final shadowStroke = Paint()
+          ..color = shadow.color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..maskFilter = mask;
+        final shadowFill = Paint()
+          ..color = shadow.color
+          ..style = PaintingStyle.fill
+          ..maskFilter = mask;
+        canvas.save();
+        canvas.translate(shadow.offset.dx / unit, shadow.offset.dy / unit);
+        drawArtwork(shadowStroke, shadowFill);
+        canvas.restore();
+      }
+    }
+    drawArtwork(strokePaint, fillPaint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _StaticIconPainter oldDelegate) {
+    AppLog.instance.trace(
+      'lib/common/widgets/app_icon.dart::_StaticIconPainter.shouldRepaint',
+    );
+    return oldDelegate.paths != paths ||
+        oldDelegate.evenOddPath != evenOddPath ||
+        oldDelegate.style != style ||
+        oldDelegate.color != color ||
+        !listEquals(oldDelegate.shadows, shadows) ||
+        oldDelegate.blendMode != blendMode ||
+        oldDelegate.mirrored != mirrored;
   }
 }
 
-class _VectorIconState extends State<_VectorIcon>
-    with TickerProviderStateMixin {
-  late final AnimationController _press;
+class _PlaybackMorphIcon extends StatefulWidget {
+  const _PlaybackMorphIcon({
+    required this.paused,
+    required this.color,
+    required this.shadows,
+    required this.blendMode,
+    required this.mirrored,
+  });
+
+  final bool paused;
+  final Color color;
+  final List<Shadow>? shadows;
+  final BlendMode blendMode;
+  final bool mirrored;
+
+  @override
+  State<_PlaybackMorphIcon> createState() {
+    AppLog.instance.trace(
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphIcon.createState',
+    );
+    return _PlaybackMorphIconState();
+  }
+}
+
+class _PlaybackMorphIconState extends State<_PlaybackMorphIcon>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _shape;
-  late final Listenable _motion;
-  final _pointers = <int>{};
   final _playbackPaths = <Path>[Path(), Path()];
   bool _reduceMotion = false;
 
   @override
   void initState() {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconState.initState',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphIconState.initState',
     );
     super.initState();
-    _press = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 110),
-    );
     _shape = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 240),
-      value: _pausedShape(widget.icon) == true ? 1 : 0,
+      duration: const Duration(milliseconds: 220),
+      value: widget.paused ? 1 : 0,
     );
-    _motion = Listenable.merge([_press, _shape]);
   }
 
   @override
   void didChangeDependencies() {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconState.didChangeDependencies',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphIconState.didChangeDependencies',
     );
     super.didChangeDependencies();
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (_reduceMotion) {
-      _press.value = 0;
-      _shape.value = _pausedShape(widget.icon) == true ? 1 : 0;
+      _shape.value = widget.paused ? 1 : 0;
     }
   }
 
   @override
-  void didUpdateWidget(covariant _VectorIcon oldWidget) {
+  void didUpdateWidget(covariant _PlaybackMorphIcon oldWidget) {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconState.didUpdateWidget',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphIconState.didUpdateWidget',
     );
     super.didUpdateWidget(oldWidget);
-    final next = _pausedShape(widget.icon);
-    if (next == null || oldWidget.icon == widget.icon) return;
-    final value = next ? 1.0 : 0.0;
-    if (_reduceMotion || _pausedShape(oldWidget.icon) == null) {
+    if (oldWidget.paused == widget.paused) return;
+    final value = widget.paused ? 1.0 : 0.0;
+    if (_reduceMotion) {
       _shape.value = value;
     } else {
       _shape.animateTo(value, curve: Curves.easeInOutCubic);
     }
   }
 
-  void _pointerDown(PointerDownEvent event) {
-    AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconState._pointerDown',
-    );
-    _pointers.add(event.pointer);
-    if (!_reduceMotion) _press.animateTo(1, curve: Curves.easeOutCubic);
-  }
-
-  void _pointerEnd(PointerEvent event) {
-    AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconState._pointerEnd',
-    );
-    _pointers.remove(event.pointer);
-    if (_pointers.isEmpty && !_reduceMotion) {
-      _press.animateBack(0, curve: Curves.easeOutCubic);
-    }
-  }
-
   @override
   void dispose() {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconState.dispose',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphIconState.dispose',
     );
-    _press.dispose();
     _shape.dispose();
     super.dispose();
   }
@@ -277,80 +429,41 @@ class _VectorIconState extends State<_VectorIcon>
   @override
   Widget build(BuildContext context) {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconState.build',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphIconState.build',
     );
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: _pointerDown,
-      onPointerUp: _pointerEnd,
-      onPointerCancel: _pointerEnd,
-      child: CustomPaint(
-        painter: _VectorIconPainter(
-          paths: _pathsFor(widget.icon),
-          playback: _pausedShape(widget.icon) != null,
-          playbackPaths: _playbackPaths,
-          color: widget.color,
-          shadows: widget.shadows,
-          blendMode: widget.blendMode,
-          mirrored: widget.mirrored,
-          press: _press,
-          shape: _shape,
-          motion: _motion,
-        ),
+    return CustomPaint(
+      painter: _PlaybackMorphPainter(
+        playbackPaths: _playbackPaths,
+        color: widget.color,
+        shadows: widget.shadows,
+        blendMode: widget.blendMode,
+        mirrored: widget.mirrored,
+        shape: _shape,
       ),
     );
   }
 }
 
-class _VectorIconPainter extends CustomPainter {
-  _VectorIconPainter({
-    required this.paths,
-    required this.playback,
+class _PlaybackMorphPainter extends CustomPainter {
+  _PlaybackMorphPainter({
     required this.playbackPaths,
     required this.color,
     required this.shadows,
     required this.blendMode,
     required this.mirrored,
-    required this.press,
     required this.shape,
-    required Listenable motion,
-  }) : super(repaint: motion) {
+  }) : super(repaint: shape) {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconPainter.new',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphPainter.new',
     );
-    _paint
-      ..color = color
-      ..blendMode = blendMode
-      ..style = playback ? PaintingStyle.fill : PaintingStyle.stroke;
-    if (shadows != null) {
-      for (final shadow in shadows!) {
-        _shadowPaints.add(
-          Paint()
-            ..color = shadow.color
-            ..style = _paint.style
-            ..strokeWidth = 1.8
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
-        );
-      }
-    }
   }
 
-  final List<Path> paths;
-  final bool playback;
   final List<Path> playbackPaths;
   final Color color;
   final List<Shadow>? shadows;
   final BlendMode blendMode;
   final bool mirrored;
-  final Animation<double> press;
   final Animation<double> shape;
-  final _paint = Paint()
-    ..strokeWidth = 1.8
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
-  final _shadowPaints = <Paint>[];
-  double? _shadowUnit;
 
   // Matching four-corner silhouettes let both halves morph as actual paths.
   static const _play = <List<double>>[
@@ -364,7 +477,7 @@ class _VectorIconPainter extends CustomPainter {
 
   void _interpolatePlayback(double t) {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconPainter._interpolatePlayback',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphPainter._interpolatePlayback',
     );
     final rounding = .12 * t;
     for (var part = 0; part < 2; part++) {
@@ -400,53 +513,53 @@ class _VectorIconPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconPainter.paint',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphPainter.paint',
     );
     if (size.isEmpty) return;
     final unit = math.min(size.width, size.height) / 24;
     final t = shape.value;
-    if (playback) _interpolatePlayback(t);
-    final artwork = playback ? playbackPaths : paths;
+    _interpolatePlayback(t);
+    final paint = Paint()
+      ..color = color
+      ..blendMode = blendMode
+      ..style = PaintingStyle.fill;
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
-    final pressScale = 1 - .045 * press.value;
-    canvas.scale(unit * pressScale * (mirrored ? -1 : 1), unit * pressScale);
-    if (playback) canvas.rotate(math.sin(t * math.pi) * .045);
+    canvas.scale(unit * (mirrored ? -1 : 1), unit);
+    canvas.rotate(math.sin(t * math.pi) * .045);
     canvas.translate(-12, -12);
-    for (var i = 0; i < _shadowPaints.length; i++) {
-      final shadow = shadows![i];
-      final paint = _shadowPaints[i];
-      if (_shadowUnit != unit) {
-        paint.maskFilter = shadow.blurRadius == 0
-            ? null
-            : MaskFilter.blur(
-                BlurStyle.normal,
-                Shadow.convertRadiusToSigma(shadow.blurRadius) / unit,
-              );
+    if (shadows != null) {
+      for (final shadow in shadows!) {
+        final shadowPaint = Paint()
+          ..color = shadow.color
+          ..style = PaintingStyle.fill
+          ..maskFilter = shadow.blurRadius == 0
+              ? null
+              : MaskFilter.blur(
+                  BlurStyle.normal,
+                  Shadow.convertRadiusToSigma(shadow.blurRadius) / unit,
+                );
+        canvas.save();
+        canvas.translate(shadow.offset.dx / unit, shadow.offset.dy / unit);
+        for (final path in playbackPaths) {
+          canvas.drawPath(path, shadowPaint);
+        }
+        canvas.restore();
       }
-      canvas.save();
-      canvas.translate(shadow.offset.dx / unit, shadow.offset.dy / unit);
-      for (final path in artwork) {
-        canvas.drawPath(path, paint);
-      }
-      canvas.restore();
     }
-    _shadowUnit = unit;
-    for (final path in artwork) {
-      canvas.drawPath(path, _paint);
+    for (final path in playbackPaths) {
+      canvas.drawPath(path, paint);
     }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _VectorIconPainter oldDelegate) {
+  bool shouldRepaint(covariant _PlaybackMorphPainter oldDelegate) {
     AppLog.instance.trace(
-      'lib/common/widgets/app_icon.dart::_VectorIconPainter.shouldRepaint',
+      'lib/common/widgets/app_icon.dart::_PlaybackMorphPainter.shouldRepaint',
     );
-    return oldDelegate.paths != paths ||
-        oldDelegate.playback != playback ||
-        oldDelegate.color != color ||
-        oldDelegate.shadows != shadows ||
+    return oldDelegate.color != color ||
+        !listEquals(oldDelegate.shadows, shadows) ||
         oldDelegate.blendMode != blendMode ||
         oldDelegate.mirrored != mirrored;
   }

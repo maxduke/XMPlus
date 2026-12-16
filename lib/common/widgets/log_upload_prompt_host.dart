@@ -347,7 +347,7 @@ class _LogUploadDialogState extends State<_LogUploadDialog> {
           AppLog.instance.trace(
             "lib/common/widgets/log_upload_prompt_host.dart::_LogUploadDialogState._export.closure#5",
           );
-          _message = '日志导出失败：$error';
+          _message = '日志导出失败，请重试';
         });
     } finally {
       if (mounted)

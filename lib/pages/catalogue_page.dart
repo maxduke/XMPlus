@@ -954,13 +954,15 @@ class _DiscoveryPageState extends State<DiscoveryPage>
       "lib/pages/catalogue_page.dart::_DiscoveryPageState._trackTile",
     );
 
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final narrow =
-        MediaQuery.sizeOf(context).width < 420 ||
-        MediaQuery.textScalerOf(context).scale(14) > 22;
+        screenWidth < 320 || MediaQuery.textScalerOf(context).scale(14) > 22;
     return ListTile(
       key: ValueKey('searchTrack-${track.id}'),
       contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-      leading: narrow ? null : CoverImage(uri: track.coverUrl, size: 48),
+      leading: narrow
+          ? null
+          : CoverImage(uri: track.coverUrl, size: screenWidth < 400 ? 44 : 48),
       title: Text(track.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         '${track.album} · ${_duration(track.duration)}',
@@ -2118,10 +2120,10 @@ class _AlbumPageViewState extends State<AlbumPageView> {
                         child: TextButton(
                           style: TextButton.styleFrom(
                             foregroundColor: selected
-                                ? const Color(0xffff414a)
+                                ? Theme.of(context).colorScheme.primary
                                 : Theme.of(context).colorScheme.onSurface,
                             backgroundColor: selected
-                                ? const Color(0xffffeeee)
+                                ? Theme.of(context).colorScheme.primaryContainer
                                 : Theme.of(context)
                                       .colorScheme
                                       .surfaceContainerLow,
@@ -3643,9 +3645,7 @@ class _AlbumPageViewState extends State<AlbumPageView> {
                                 style: TextStyle(
                                   fontSize: compact ? 20 : 21,
                                   fontWeight: FontWeight.w600,
-                                  color: compact
-                                      ? foreground
-                                      : const Color(0xffead0ae),
+                                  color: compact ? foreground : Colors.white,
                                 ),
                               ),
                             ),
@@ -3704,7 +3704,7 @@ class _AlbumPageViewState extends State<AlbumPageView> {
               child: Text(
                 '${rank['rankingListName']}${rank['rank'] == null ? '' : ' NO.${rank['rank']}'}',
                 style: TextStyle(
-                  color: compact ? colors.primary : const Color(0xffa8c8f6),
+                  color: compact ? colors.primary : colors.primaryContainer,
                 ),
               ),
             ),
@@ -3799,8 +3799,12 @@ class _AlbumPageViewState extends State<AlbumPageView> {
             ),
             child: content,
           );
+        final heroSurface = Color.alphaBlend(
+          colors.primary.withValues(alpha: .14),
+          const Color(0xFF1A1818),
+        );
         return Container(
-          color: const Color(0xff302319),
+          color: heroSurface,
           child: Stack(
             children: [
               if (poster != null)
@@ -3834,18 +3838,18 @@ class _AlbumPageViewState extends State<AlbumPageView> {
                     },
                   ),
                 ),
-              const Positioned.fill(
+              Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Color(0x05000000),
-                        Color(0xee302319),
-                        Color(0xff302319),
+                        const Color(0x05000000),
+                        heroSurface.withValues(alpha: .93),
+                        heroSurface,
                       ],
-                      stops: [0, .56, 1],
+                      stops: const [0, .56, 1],
                     ),
                   ),
                 ),
@@ -3908,7 +3912,7 @@ class _AlbumPageViewState extends State<AlbumPageView> {
                           width: 22,
                           decoration: BoxDecoration(
                             color: _tab == index
-                                ? const Color(0xffff414a)
+                                ? Theme.of(context).colorScheme.primary
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(2),
                           ),
@@ -4076,14 +4080,16 @@ class _AlbumPageViewState extends State<AlbumPageView> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    color: current ? const Color(0xffff414a) : Colors.grey,
+                    color: current
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
             ),
       title: Text(
         track.title,
-        maxLines: 1,
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 15),
       ),
@@ -4093,7 +4099,10 @@ class _AlbumPageViewState extends State<AlbumPageView> {
           metadata.join('   '),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
+          style: TextStyle(
+            fontSize: 12,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       ),
       trailing: _menu(track),
@@ -4261,7 +4270,9 @@ class _AlbumPageViewState extends State<AlbumPageView> {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         '第$_rangeStart–${(_rangeStart! + _pageSize - 1).clamp(1, _catalogueTotal)}集',
-                        style: const TextStyle(color: Color(0xffff414a)),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
                       ),
                     ),
                   ),
@@ -4359,10 +4370,14 @@ class _AlbumPageViewState extends State<AlbumPageView> {
         final wide = constraints.maxWidth >= 720 && landscape;
         final poster = !landscape && _posterUrl != null;
         final base = Theme.of(context);
+        final heroSurface = Color.alphaBlend(
+          base.colorScheme.primary.withValues(alpha: .14),
+          const Color(0xFF1A1818),
+        );
         final toolbarTheme = poster
             ? base.copyWith(
                 colorScheme: base.colorScheme.copyWith(
-                  surface: const Color(0xff302319),
+                  surface: heroSurface,
                   onSurface: Colors.white,
                 ),
                 textTheme: base.textTheme.apply(
@@ -4370,8 +4385,8 @@ class _AlbumPageViewState extends State<AlbumPageView> {
                   displayColor: Colors.white,
                 ),
                 iconTheme: const IconThemeData(color: Colors.white),
-                appBarTheme: const AppBarTheme(
-                  backgroundColor: Color(0xff302319),
+                appBarTheme: AppBarTheme(
+                  backgroundColor: heroSurface,
                   foregroundColor: Colors.white,
                   surfaceTintColor: Colors.transparent,
                 ),

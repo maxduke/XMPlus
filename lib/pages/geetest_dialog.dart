@@ -94,7 +94,7 @@ class _GeetestDialogState extends State<GeetestDialog> {
   bool _ready = false, _accepting = false, _finished = false;
   String? _error;
   bool _runtimeMissing = false;
-  String _stage = '运行时检测';
+  String _stage = '验证准备';
 
   static String _newNonce() {
     AppLog.instance.trace(
@@ -152,10 +152,10 @@ class _GeetestDialogState extends State<GeetestDialog> {
           if (!mounted || _finished) return;
           if (version == null || version.isEmpty) {
             _runtimeMissing = true;
-            _fail('未检测到 WebView2 运行时。可安装微软官方运行时后重试，或返回 Cookie 登录。');
+            _fail('缺少验证组件，请安装后重试或改用 Cookie 登录。');
             return;
           }
-          _stage = '验证资料目录';
+          _stage = '验证准备';
           final base = await Directory(p.join(widget.dataDirectory, 'captcha'))
               .create(recursive: true);
           final profile = await base.createTemp('session-');
@@ -164,7 +164,7 @@ class _GeetestDialogState extends State<GeetestDialog> {
             await _deleteProfile(profile);
             return;
           }
-          _stage = 'WebView2 环境创建';
+          _stage = '验证初始化';
           final environment = await WebViewEnvironment.create(
             settings: WebViewEnvironmentSettings(
               userDataFolder: profile.path,
@@ -238,12 +238,7 @@ class _GeetestDialogState extends State<GeetestDialog> {
       "lib/pages/geetest_dialog.dart::_GeetestDialogState._failStage",
     );
 
-    final code =
-        error is PlatformException &&
-            RegExp(r'^-?[0-9]{1,12}$').hasMatch(error.code)
-        ? '（错误码 ${error.code}）'
-        : '';
-    _fail('$_stage失败$code。请关闭后重试，或返回 Cookie 登录。');
+    _fail('$_stage失败，请关闭后重试或改用 Cookie 登录。');
   }
 
   static Future<void> _deleteProfile(Directory profile) {
@@ -398,7 +393,7 @@ class _GeetestDialogState extends State<GeetestDialog> {
 
       try {
         if (Platform.isWindows) {
-          _stage = '下载安全策略初始化';
+          _stage = '验证初始化';
           await _webLog.denyDownloads(controller);
         }
         await _webLog.observe(controller);
@@ -517,11 +512,11 @@ class _GeetestDialogState extends State<GeetestDialog> {
                         TextButton.icon(
                           onPressed: _openInstaller,
                           icon: const AppIcon(Icons.open_in_new),
-                          label: const Text('微软 WebView2 下载页'),
+                          label: const Text('下载验证组件'),
                         ),
                       ],
                       const SizedBox(height: 16),
-                      const Text('关闭此窗口后，仍可选择“导入登录信息”。'),
+                      const Text('关闭此窗口后，仍可选择“Cookie 登录”。'),
                     ],
                   ),
                 )

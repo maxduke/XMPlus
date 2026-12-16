@@ -1779,8 +1779,8 @@ class _AnchorAlbumCard extends StatelessWidget {
               width: coverSize * .8,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xff272727),
-                border: Border.all(color: const Color(0xff4b4b4b), width: 2),
+                color: colors.surfaceContainerHighest,
+                border: Border.all(color: colors.outlineVariant, width: 2),
               ),
             ),
           ),

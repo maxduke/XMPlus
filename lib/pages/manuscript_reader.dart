@@ -237,7 +237,7 @@ class _ManuscriptReaderState extends State<ManuscriptReader> {
         AppLog.instance.trace(
           "lib/pages/manuscript_reader.dart::_ManuscriptReaderState._fail.closure#1",
         );
-        _error = '文稿显示失败，请重试；HTML 文稿需要系统 WebView 运行时';
+        _error = '文稿加载失败，请重试';
       });
   }
 

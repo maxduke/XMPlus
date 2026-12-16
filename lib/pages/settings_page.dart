@@ -62,7 +62,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  _SettingsSection _section = _SettingsSection.appearance;
+  _SettingsSection _section = _SettingsSection.account;
 
   static const _items = [
     (
@@ -188,7 +188,7 @@ class _SettingsPageState extends State<SettingsPage> {
               overflow: TextOverflow.ellipsis,
             ),
             selected: wide && item.section == _section,
-            selectedTileColor: theme.colorScheme.onInverseSurface,
+            selectedTileColor: theme.colorScheme.secondaryContainer,
             trailing: !wide ? const AppIcon(Icons.chevron_right) : null,
             onTap: () {
               AppLog.instance.trace(
@@ -412,64 +412,72 @@ class _AppearanceSettingsState extends State<_AppearanceSettings> {
         AppLog.instance.trace(
           "lib/pages/settings_page.dart::_AppearanceSettingsState.build.closure#1",
         );
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            AdaptiveText('外观', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            if (appearance.error != null)
-              Text(
-                appearance.error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            const SizedBox(height: 24),
-            _SettingsCard(
-              title: '主题',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                AdaptiveText(
+                  '外观',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                if (appearance.error != null)
+                  Text(
+                    appearance.error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                const SizedBox(height: 24),
+                _SettingsCard(
+                  title: '主题',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final option in const [
-                        (label: '跟随系统', mode: ThemeMode.system),
-                        (label: '浅色', mode: ThemeMode.light),
-                        (label: '深色', mode: ThemeMode.dark),
-                      ])
-                        ChoiceChip(
-                          showCheckmark: false,
-                          label: Text(
-                            option.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          selected: appearance.themeMode == option.mode,
-                          onSelected: (_) {
-                            AppLog.instance.trace(
-                              "lib/pages/settings_page.dart::_AppearanceSettingsState.build.closure#1.closure#1",
-                            );
-                            appearance.themeMode = option.mode;
-                          },
-                        ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final option in const [
+                            (label: '跟随系统', mode: ThemeMode.system),
+                            (label: '浅色', mode: ThemeMode.light),
+                            (label: '深色', mode: ThemeMode.dark),
+                          ])
+                            ChoiceChip(
+                              showCheckmark: false,
+                              label: Text(
+                                option.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              selected: appearance.themeMode == option.mode,
+                              onSelected: (_) {
+                                AppLog.instance.trace(
+                                  "lib/pages/settings_page.dart::_AppearanceSettingsState.build.closure#1.closure#1",
+                                );
+                                appearance.themeMode = option.mode;
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('OLED 纯黑'),
+                        subtitle: const Text('深色模式下使用纯黑背景'),
+                        value: appearance.oledBlack,
+                        onChanged: (value) {
+                          AppLog.instance.trace(
+                            "lib/pages/settings_page.dart::_AppearanceSettingsState.build.closure#1.closure#2",
+                          );
+                          appearance.oledBlack = value;
+                        },
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('OLED 纯黑'),
-                    subtitle: const Text('仅深色主题生效，主背景使用纯黑色'),
-                    value: appearance.oledBlack,
-                    onChanged: (value) {
-                      AppLog.instance.trace(
-                        "lib/pages/settings_page.dart::_AppearanceSettingsState.build.closure#1.closure#2",
-                      );
-                      appearance.oledBlack = value;
-                    },
-                  ),
-                ],
-              ),
-            ),
+                ),
             const SizedBox(height: 16),
             _SettingsCard(
               title: '主题色',
@@ -635,6 +643,8 @@ class _AppearanceSettingsState extends State<_AppearanceSettings> {
               ),
             ],
           ],
+            ),
+          ),
         );
       },
     );
@@ -716,12 +726,15 @@ class _AboutSettings extends StatelessWidget {
         AppLog.instance.trace(
           "lib/pages/settings_page.dart::_AboutSettings.build.closure#1",
         );
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Row(
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: ListView(
+              padding: const EdgeInsets.all(20),
               children: [
-                const AppBrandMark(size: 64),
+                Row(
+                  children: [
+                    const AppBrandMark(size: 64),
                 const SizedBox(width: 12),
                 Expanded(
                   child: AdaptiveText(
@@ -741,7 +754,6 @@ class _AboutSettings extends StatelessWidget {
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('启动时自动检查更新'),
-                    subtitle: const Text('不会自动下载或安装'),
                     value: updates.autoCheck,
                     onChanged: updates.setAutoCheck,
                   ),
@@ -754,6 +766,7 @@ class _AboutSettings extends StatelessWidget {
                         : null,
                     trailing: DropdownButton<UpdateSource>(
                       value: updates.source,
+                      icon: const AppIcon(Icons.arrow_drop_down),
                       underline: const SizedBox.shrink(),
                       items: const [
                         DropdownMenuItem(
@@ -784,7 +797,7 @@ class _AboutSettings extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       leading: const AppIcon(Icons.system_update_outlined),
                       title: Text(updates.checking ? '正在检查更新…' : '检查更新'),
-                      subtitle: Text(updates.message ?? '手动检查不受忽略版本限制'),
+                      subtitle: Text(updates.message ?? '点击立即检查更新'),
                       trailing: updates.checking
                           ? const SizedBox(
                               width: 20,
@@ -906,8 +919,6 @@ class _AboutSettings extends StatelessWidget {
                   Text('界面与 Windows 窗口改编自 PiliPlus，采用 GNU GPL v3。'),
                   SizedBox(height: 8),
                   SelectableText('https://github.com/bggRGjQaUbCoE/PiliPlus'),
-                  SizedBox(height: 8),
-                  SelectableText('d9e9626f1a3f89cd9ca85e18f61aaba02634e12a'),
                   SizedBox(height: 16),
                   Text('原喜马拉雅组件来自 XIAOYA Nano，采用 AGPL-3.0-or-later。'),
                   SizedBox(height: 8),
@@ -946,13 +957,16 @@ class _AboutSettings extends StatelessWidget {
                   );
 
                   try {
-                    if (Platform.isAndroid) {
+                    if (Platform.isAndroid || Platform.isIOS) {
                       final version = updates.packageInfo?.version;
                       final ref = version == null ? 'main' : 'v$version';
+                      final licensesPath = Platform.isIOS
+                          ? '/teikengstudio/XMPlus/tree/$ref/licenses'
+                          : '/teikengstudio/XMPlus/tree/$ref/licenses/android';
                       if (!await launchUrl(
                         Uri.https(
                           'github.com',
-                          '/teikengstudio/XMPlus/tree/$ref/licenses/android',
+                          licensesPath,
                         ),
                         mode: LaunchMode.externalApplication,
                       )) {
@@ -989,6 +1003,8 @@ class _AboutSettings extends StatelessWidget {
               },
             ),
           ],
+            ),
+          ),
         );
       },
     );

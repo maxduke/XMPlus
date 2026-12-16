@@ -12,6 +12,7 @@ import '../models/xmly_models.dart';
 import 'android_platform.dart';
 import 'app_log.dart';
 import 'file_paths.dart';
+import 'ios_platform.dart';
 
 /// Filesystem policy shared by downloads and the media processor. No audio or
 /// account operation belongs here; callers validate media before [commit].
@@ -488,6 +489,27 @@ class DownloadPaths {
           Error.throwWithStackTrace(replacement, stack);
         }
       }
+      if (Platform.isIOS) {
+        try {
+          return await IosPlatform.availableBytes(root);
+        } catch (error, stack) {
+          if (!AppLog.instance.errorWasRecorded(error)) {
+            AppLog.instance.write(
+              AppLogLevel.error,
+              'download_paths',
+              'Querying iOS download free space failed',
+              error: error,
+              stackTrace: stack,
+            );
+          }
+          const replacement = XmlyException(
+            'disk_space_unavailable',
+            '无法查询下载目录的可用空间',
+          );
+          AppLog.instance.linkError(replacement, error);
+          Error.throwWithStackTrace(replacement, stack);
+        }
+      }
       if (Platform.isWindows) {
         return using((arena) {
           AppLog.instance.trace(
@@ -511,10 +533,7 @@ class DownloadPaths {
           return free.value;
         });
       }
-      if (!(Platform.isLinux ||
-          Platform.isMacOS ||
-          Platform.isAndroid ||
-          Platform.isIOS)) {
+      if (!(Platform.isLinux || Platform.isMacOS || Platform.isAndroid)) {
         throw const XmlyException('disk_space_unsupported', '当前平台不支持查询可用空间');
       }
       try {

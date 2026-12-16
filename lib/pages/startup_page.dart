@@ -152,11 +152,12 @@ class _StartupPageState extends State<StartupPage> {
               "lib/pages/startup_page.dart::_StartupPageState._open.closure#1.closure#4",
             );
 
-            _error =
-                error is StorageException ||
-                    error is FormatException ||
-                    error is AccountException
-                ? error.toString()
+            _error = error is FormatException
+                ? error.message
+                : error is StorageException
+                ? error.message
+                : error is AccountException
+                ? error.message
                 : '无法打开资料目录，请检查目录权限后重试';
           });
       } finally {

@@ -469,34 +469,47 @@ class _HomePageState extends State<HomePage> {
 
     final tabsCurrent = _tabsPageId == _pageId;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           child: _discoveryHeader(),
         ),
         _HomeContinueListening(runtime: widget.runtime),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: AppTabStrip(
-            children: [
-              for (final (index, label) in const ['推荐', '分类', '排行'].indexed)
-                AppTabButton(
-                  label: label,
-                  selected: _section == index,
-                  onPressed: () {
-                    AppLog.instance.trace(
-                      'lib/pages/home_page.dart::_HomePageState.build.closure#1',
-                    );
-                    setState(() {
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: Theme.of(
+                  context,
+                ).colorScheme.outlineVariant.withValues(alpha: 0.2),
+                width: 0.5,
+              ),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+            child: AppTabStrip(
+              children: [
+                for (final (index, label) in const ['推荐', '分类', '排行'].indexed)
+                  AppTabButton(
+                    label: label,
+                    selected: _section == index,
+                    onPressed: () {
                       AppLog.instance.trace(
-                        'lib/pages/home_page.dart::_HomePageState.build.closure#1.closure#1',
+                        'lib/pages/home_page.dart::_HomePageState.build.closure#1',
                       );
-                      _section = index;
-                      _visitedSections.add(index);
-                    });
-                  },
-                ),
-            ],
+                      setState(() {
+                        AppLog.instance.trace(
+                          'lib/pages/home_page.dart::_HomePageState.build.closure#1.closure#1',
+                        );
+                        _section = index;
+                        _visitedSections.add(index);
+                      });
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
         Expanded(
@@ -553,13 +566,13 @@ class _HomePageState extends State<HomePage> {
               child: SingleChildScrollView(
                 primary: false,
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 0),
+                  padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (_channels.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.only(top: 16, bottom: 4),
+                          padding: const EdgeInsets.only(bottom: 4),
                           child: ScrollConfiguration(
                             behavior: ScrollConfiguration.of(context)
                                 .copyWith(scrollbars: false),
@@ -570,19 +583,28 @@ class _HomePageState extends State<HomePage> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  for (final channel in _channels)
-                                    AppTabButton(
-                                      key: ValueKey(channel.pageId),
-                                      label: channel.title,
-                                      selected: channel.pageId == _pageId,
-                                      onPressed: () {
-                                        AppLog.instance.trace(
-                                          "lib/pages/home_page.dart::_HomePageState._recommendations.closure#1.closure#1",
-                                        );
-                                        if (channel.pageId != _pageId) {
-                                          _loadHome(channel.pageId);
-                                        }
-                                      },
+                                  for (final (index, channel)
+                                      in _channels.indexed)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: AppTabButton(
+                                        key: ValueKey(channel.pageId),
+                                        label:
+                                            index == 0 &&
+                                                channel.title == '推荐'
+                                            ? '精选'
+                                            : channel.title,
+                                        pill: true,
+                                        selected: channel.pageId == _pageId,
+                                        onPressed: () {
+                                          AppLog.instance.trace(
+                                            "lib/pages/home_page.dart::_HomePageState._recommendations.closure#1.closure#1",
+                                          );
+                                          if (channel.pageId != _pageId) {
+                                            _loadHome(channel.pageId);
+                                          }
+                                        },
+                                      ),
                                     ),
                                 ],
                               ),
@@ -620,22 +642,30 @@ class _HomePageState extends State<HomePage> {
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               for (final tab in _tabs)
-                                                AppTabButton(
-                                                  key: ValueKey(tab.tabId),
-                                                  label: tab.title,
-                                                  selected: tab.tabId == _tabId,
-                                                  onPressed: () {
-                                                    AppLog.instance.trace(
-                                                      "lib/pages/home_page.dart::_HomePageState._recommendations.closure#1.closure#2",
-                                                    );
-                                                    if (tabsCurrent &&
-                                                        tab.tabId != _tabId) {
-                                                      _loadHome(
-                                                        _pageId!,
-                                                        tabId: tab.tabId,
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        right: 8,
+                                                      ),
+                                                  child: AppTabButton(
+                                                    key: ValueKey(tab.tabId),
+                                                    label: tab.title,
+                                                    pill: true,
+                                                    selected:
+                                                        tab.tabId == _tabId,
+                                                    onPressed: () {
+                                                      AppLog.instance.trace(
+                                                        "lib/pages/home_page.dart::_HomePageState._recommendations.closure#1.closure#2",
                                                       );
-                                                    }
-                                                  },
+                                                      if (tabsCurrent &&
+                                                          tab.tabId != _tabId) {
+                                                        _loadHome(
+                                                          _pageId!,
+                                                          tabId: tab.tabId,
+                                                        );
+                                                      }
+                                                    },
+                                                  ),
                                                 ),
                                             ],
                                           ),
@@ -746,12 +776,14 @@ class _HomePageState extends State<HomePage> {
                   alignment: Alignment.centerLeft,
                   backgroundColor: colors.surfaceContainerHigh,
                   foregroundColor: colors.onSurfaceVariant,
+                  minimumSize: const Size(0, 40),
+                  shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 14,
+                    horizontal: 14,
+                    vertical: 8,
                   ),
                 ),
-                icon: const AppIcon(Icons.search, size: 20),
+                icon: const AppIcon(Icons.search, size: 18),
                 label: const AdaptiveText('搜索专辑、声音、主播'),
               ),
             ),
@@ -777,10 +809,7 @@ class _HomePageState extends State<HomePage> {
         );
         if (constraints.maxWidth <
             720 * MediaQuery.textScalerOf(context).scale(14) / 14) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [title, const SizedBox(height: 16), search],
-          );
+          return search;
         }
         return Row(
           children: [
@@ -1033,73 +1062,84 @@ class _HomeContinueListeningState extends State<_HomeContinueListening> {
         if (runtime.restoringBackup || runtime.restoreNeedsReload) {
           return const SizedBox.shrink();
         }
-        final record = _latestRecord();
         final player = runtime.player;
+        if (player.playing &&
+            player.current != null &&
+            _record?.track.id == player.current!.id) {
+          return const SizedBox.shrink();
+        }
+        final record = _latestRecord();
         if (record == null || player.current?.id == record.track.id) {
           return const SizedBox.shrink();
         }
+        final canContinue = !(_busy || player.loading || runtime.closing);
+        final onContinue = canContinue
+            ? () {
+                AppLog.instance.trace(
+                  'lib/pages/home_page.dart::_HomeContinueListeningState.build.closure#1.closure#1',
+                );
+                _continue(record);
+              }
+            : null;
         return Card(
           key: const ValueKey('homeContinueListening'),
           margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
           elevation: 0,
+          clipBehavior: Clip.antiAlias,
           color: Theme.of(context).colorScheme.surfaceContainerLow,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                CoverImage(
-                  uri: record.track.coverUrl,
-                  localPath: record.track.albumId.isEmpty
-                      ? null
-                      : runtime.albumCache[record.track.albumId]?.coverPath,
-                  size: 48,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '继续收听',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                      Text(
-                        record.track.title.isEmpty
-                            ? record.track.id
-                            : record.track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      Text(
-                        '${playbackTime(record.position)} / ${playbackTime(record.track.duration)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 4),
-                      LinearProgressIndicator(
-                        value: record.position / record.track.duration,
-                        minHeight: 2,
-                        semanticsLabel: '已听进度',
-                      ),
-                    ],
+          child: InkWell(
+            onTap: onContinue,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  CoverImage(
+                    uri: record.track.coverUrl,
+                    localPath: record.track.albumId.isEmpty
+                        ? null
+                        : runtime.albumCache[record.track.albumId]?.coverPath,
+                    size: 48,
                   ),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: _busy || player.loading || runtime.closing
-                      ? null
-                      : () {
-                          AppLog.instance.trace(
-                            'lib/pages/home_page.dart::_HomeContinueListeningState.build.closure#1.closure#1',
-                          );
-                          _continue(record);
-                        },
-                  child: Text(_busy ? '准备中' : '继续'),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '继续收听',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                        Text(
+                          record.track.title.isEmpty
+                              ? record.track.id
+                              : record.track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        Text(
+                          '${playbackTime(record.position)} / ${playbackTime(record.track.duration)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 4),
+                        LinearProgressIndicator(
+                          value: record.position / record.track.duration,
+                          minHeight: 2,
+                          semanticsLabel: '已听进度',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: onContinue,
+                    child: Text(_busy ? '准备中' : '继续'),
+                  ),
+                ],
+              ),
             ),
           ),
         );

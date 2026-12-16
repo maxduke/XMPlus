@@ -401,71 +401,87 @@ class ShellNavigationBar extends StatelessWidget {
     AppLog.instance.trace(
       'lib/pages/shell_page.dart::ShellNavigationBar.build',
     );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        AppLog.instance.trace(
-          'lib/pages/shell_page.dart::ShellNavigationBar.build.closure#1',
-        );
-        final availableWidth =
-            constraints.maxWidth - MediaQuery.paddingOf(context).horizontal;
-        if (availableWidth < 240) {
-          return Material(
-            child: SafeArea(
-              top: false,
-              child: PopupMenuButton<int>(
-                tooltip: '切换页面',
-                initialValue: selectedIndex,
-                onSelected: onSelected,
-                itemBuilder: (_) {
-                  AppLog.instance.trace(
-                    'lib/pages/shell_page.dart::ShellNavigationBar.build.closure#1.closure#1',
-                  );
-                  return [
-                    for (var index = 0; index < _destinations.length; index++)
-                      PopupMenuItem(
-                        value: index,
-                        child: Text(_destinations[index].label),
-                      ),
-                  ];
-                },
-                child: SizedBox(
-                  height: 56,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      children: [
-                        AppIcon(_destinations[selectedIndex].selected),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AdaptiveText(
-                            _destinations[selectedIndex].label,
-                          ),
+    final colors = Theme.of(context).colorScheme;
+    return MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          AppLog.instance.trace(
+            'lib/pages/shell_page.dart::ShellNavigationBar.build.closure#1',
+          );
+          final availableWidth =
+              constraints.maxWidth - MediaQuery.paddingOf(context).horizontal;
+          if (availableWidth < 240) {
+            return Material(
+              child: SafeArea(
+                top: false,
+                child: PopupMenuButton<int>(
+                  tooltip: '切换页面',
+                  initialValue: selectedIndex,
+                  onSelected: onSelected,
+                  itemBuilder: (_) {
+                    AppLog.instance.trace(
+                      'lib/pages/shell_page.dart::ShellNavigationBar.build.closure#1.closure#1',
+                    );
+                    return [
+                      for (var index = 0; index < _destinations.length; index++)
+                        PopupMenuItem(
+                          value: index,
+                          child: Text(_destinations[index].label),
                         ),
-                        const AppIcon(Icons.unfold_more),
-                      ],
+                    ];
+                  },
+                  child: SizedBox(
+                    height: 56,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          AppIcon(_destinations[selectedIndex].selected),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: AdaptiveText(
+                              _destinations[selectedIndex].label,
+                            ),
+                          ),
+                          const AppIcon(Icons.unfold_more),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
+            );
+          }
+          return DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: colors.outlineVariant.withValues(alpha: 0.2),
+                  width: 0.5,
+                ),
+              ),
+            ),
+            child: NavigationBar(
+              maintainBottomViewPadding: true,
+              onDestinationSelected: onSelected,
+              selectedIndex: selectedIndex,
+              destinations: _destinations.map((destination) {
+                AppLog.instance.trace(
+                  'lib/pages/shell_page.dart::ShellNavigationBar.build.closure#1.closure#2',
+                );
+                return NavigationDestination(
+                  label: destination.label,
+                  icon: AppIcon(destination.icon),
+                  selectedIcon: AppIcon(destination.selected),
+                );
+              }).toList(),
             ),
           );
-        }
-        return NavigationBar(
-          maintainBottomViewPadding: true,
-          onDestinationSelected: onSelected,
-          selectedIndex: selectedIndex,
-          destinations: _destinations.map((destination) {
-            AppLog.instance.trace(
-              'lib/pages/shell_page.dart::ShellNavigationBar.build.closure#1.closure#2',
-            );
-            return NavigationDestination(
-              label: destination.label,
-              icon: AppIcon(destination.icon),
-              selectedIcon: AppIcon(destination.selected),
-            );
-          }).toList(),
-        );
-      },
+        },
+      ),
     );
   }
 }

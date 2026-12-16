@@ -115,7 +115,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
             AppLog.instance.trace(
               "lib/pages/developer_settings_page.dart::_DeveloperSettingsPageState._refresh.closure#1.closure#3",
             );
-            _error = '无法读取日志会话：$error';
+            _error = '读取日志失败';
           });
       } finally {
         if (mounted)
@@ -187,7 +187,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
             AppLog.instance.trace(
               "lib/pages/developer_settings_page.dart::_DeveloperSettingsPageState._save.closure#1.closure#3",
             );
-            _error = '设置保存失败，原设置已保留：$error';
+            _error = '保存失败，原设置已保留';
           });
         }
       } finally {
@@ -232,12 +232,11 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
           final snapshot = await _log.snapshot(session.fileName);
           try {
             if (!_canContinueExport()) return;
-            if (!snapshot.canCopyToClipboard(android: Platform.isAndroid)) {
+            final mobile = Platform.isAndroid || Platform.isIOS;
+            if (!snapshot.canCopyToClipboard(android: mobile)) {
               throw StateError('日志过大，无法完整复制，请导出到文件');
             }
-            final text = await snapshot.readForClipboard(
-              android: Platform.isAndroid,
-            );
+            final text = await snapshot.readForClipboard(android: mobile);
             if (!_canContinueExport()) return;
             await Clipboard.setData(ClipboardData(text: text));
             if (_canContinueExport()) _message('日志已复制');
@@ -282,7 +281,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
 
             _error = error is StateError
                 ? '${error.message}'
-                : '${clipboard ? '复制' : '导出'}日志失败：$error';
+                : '${clipboard ? '复制' : '导出'}日志失败，请重试';
           });
         }
       } finally {
@@ -312,8 +311,8 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
     );
 
     if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KiB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   static String _sessionLabel(LogSession session) {
@@ -383,6 +382,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
                           child: DropdownButtonHideUnderline(
                             child: DropdownButton<AppLogLevel>(
                               isExpanded: true,
+                              icon: const AppIcon(Icons.arrow_drop_down),
                               value: _log.level,
                               items: [
                                 for (final level in AppLogLevel.values)
@@ -416,6 +416,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
                           child: DropdownButtonHideUnderline(
                             child: DropdownButton<String>(
                               isExpanded: true,
+                              icon: const AppIcon(Icons.arrow_drop_down),
                               value: _selected,
                               hint: const Text('暂无日志'),
                               items: [

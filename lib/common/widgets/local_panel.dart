@@ -13,6 +13,7 @@ Future<T?> showLocalPanel<T>({
   double width = 480,
   double height = 680,
   bool showHeader = true,
+  bool enableDrag = true,
 }) {
   AppLog.instance.trace("lib/common/widgets/local_panel.dart::showLocalPanel");
   final theme = Theme.of(context);
@@ -106,8 +107,8 @@ Future<T?> showLocalPanel<T>({
     useRootNavigator: true,
     isScrollControlled: true,
     sheetAnimationStyle: animationStyle,
-    // Drag dismissal calls pop directly and bypasses forms' saving PopScopes.
-    enableDrag: false,
+    enableDrag: enableDrag,
+    showDragHandle: enableDrag && showHeader,
     useSafeArea: true,
     builder: (context) {
       AppLog.instance.trace(

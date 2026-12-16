@@ -1264,6 +1264,14 @@ class _PlayerPanelState extends State<PlayerPanel> {
     });
   }
 
+  static String _formatShortCount(int count) {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_PlayerPanelState._formatShortCount',
+    );
+    if (count < 10000) return '$count';
+    return '${(count / 10000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}万';
+  }
+
   Widget _likeControl(Track? track, {bool menuItem = false}) {
     AppLog.instance.trace(
       "lib/pages/player_panel.dart::_PlayerPanelState._likeControl",
@@ -1294,7 +1302,9 @@ class _PlayerPanelState extends State<PlayerPanel> {
       menuValue: menuItem
           ? (_likeBusy
                 ? '处理中'
-                : count?.toString() ?? (current && _liked ? '已点赞' : null))
+                : count == null
+                ? (current && _liked ? '已点赞' : null)
+                : _formatShortCount(count))
           : null,
       menuTrailing: retry,
       tooltip: current && _likeError != null
@@ -1312,14 +1322,20 @@ class _PlayerPanelState extends State<PlayerPanel> {
               AppLog.instance.trace(
                 "lib/pages/player_panel.dart::_PlayerPanelState._likeControl.closure#2",
               );
+              unawaited(HapticFeedback.selectionClick());
               unawaited(_likeAction(track));
             },
       icon: AppIcon(
         current && _liked ? Icons.thumb_up_rounded : Icons.thumb_up_outlined,
         size: 20,
+        color: current && _liked ? Theme.of(context).colorScheme.primary : null,
         semanticLabel: current && _liked ? '取消点赞' : '点赞',
       ),
-      label: menuItem ? '点赞' : count?.toString() ?? '点赞',
+      label: menuItem
+          ? '点赞'
+          : count == null
+          ? '点赞'
+          : _formatShortCount(count),
     );
     return menuItem || retry == null
         ? control
@@ -1554,7 +1570,9 @@ class _PlayerPanelState extends State<PlayerPanel> {
                 ? '处理中'
                 : _favoriteError != null
                 ? '待重试'
-                : count?.toString() ?? (_favorite == true ? '已收藏' : null))
+                : count == null
+                ? (_favorite == true ? '已收藏' : null)
+                : _formatShortCount(count))
           : null,
       menuTrailing: retry,
       tooltip:
@@ -1566,6 +1584,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
               AppLog.instance.trace(
                 "lib/pages/player_panel.dart::_PlayerPanelState._favoriteControl.closure#1",
               );
+              unawaited(HapticFeedback.selectionClick());
               if (_favoriteError != null) {
                 _refreshFavorite();
               } else {
@@ -1577,8 +1596,13 @@ class _PlayerPanelState extends State<PlayerPanel> {
             ? Icons.favorite_rounded
             : Icons.favorite_border_rounded,
         size: 20,
+        color: _favorite == true ? Theme.of(context).colorScheme.primary : null,
       ),
-      label: menuItem ? '收藏' : count?.toString() ?? '收藏',
+      label: menuItem
+          ? '收藏'
+          : count == null
+          ? '收藏'
+          : _formatShortCount(count),
     );
     return menuItem || retry == null
         ? control
@@ -1657,6 +1681,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
 
       final player = _runtime.player;
       if (player.current == null || _cancelling) return;
+      unawaited(HapticFeedback.selectionClick());
       if (!player.loading && !(_busy && player.playing)) {
         return _act(player.playing ? player.pause : player.resume);
       }
@@ -1843,6 +1868,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
     IconData icon,
     Future<void> Function()? command, {
     double size = 56,
+    double? visualSize,
     double iconSize = 24,
     String? tooltip,
   }) {
@@ -1854,6 +1880,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
       showLabel: false,
       tooltip: tooltip,
       size: size,
+      visualSize: visualSize,
       onPressed: _busy || _cancelling || command == null
           ? null
           : () {
@@ -1952,21 +1979,28 @@ class _PlayerPanelState extends State<PlayerPanel> {
                 unawaited(_playPause());
               };
         final coverUrl = track?.coverUrl?.toString();
-        final compact = MediaQuery.sizeOf(context).width < 400;
-        final widePlayer = MediaQuery.sizeOf(context).width >= 920;
+        final mediaSize = MediaQuery.sizeOf(context);
+        final compact = mediaSize.height < 560 || mediaSize.width < 320;
+        final widePlayer = mediaSize.width >= 920;
         Widget playControl({
           required Key key,
           double size = 48,
+          double? visualSize,
           bool coverBackground = false,
         }) {
           AppLog.instance.trace(
             'lib/pages/player_panel.dart::_PlayerPanelState.build.closure#1.playControl',
           );
           final showCover = coverBackground && coverUrl?.isNotEmpty == true;
+          final effectiveDimension = showCover
+              ? size - 8
+              : (visualSize != null ? visualSize - 6 : 36.0);
+          final iconDim = visualSize != null ? 20.0 : 24.0;
           return PlaybackActionButton(
             key: key,
             showLabel: false,
             size: size,
+            visualSize: visualSize,
             emphasized: true,
             failureKey: _playbackFailureRevision == 0
                 ? null
@@ -1975,7 +2009,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
             tooltip: _keyHint(playLabel, '空格'),
             onPressed: play,
             icon: SizedBox.square(
-              dimension: showCover ? size - 8 : 26,
+              dimension: effectiveDimension,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -1999,15 +2033,16 @@ class _PlayerPanelState extends State<PlayerPanel> {
                       player.buffering ||
                       _busy ||
                       _cancelling)
-                    CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: showCover
-                          ? Colors.white
-                          : colors.onPrimaryContainer,
+                    SizedBox.square(
+                      dimension: effectiveDimension,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: showCover ? Colors.white : colors.onPrimary,
+                      ),
                     ),
                   AppIcon(
                     canPause ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    size: 24,
+                    size: iconDim,
                     color: showCover ? Colors.white : null,
                   ),
                 ],
@@ -2114,7 +2149,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
               fontFeatures: const [FontFeature.tabularFigures()],
             );
             return Material(
-              color: colors.surfaceContainerLow,
+              color: colors.surfaceContainer,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   AppLog.instance.trace(
@@ -2128,14 +2163,21 @@ class _PlayerPanelState extends State<PlayerPanel> {
                   );
                   final availableWidth = constraints.maxWidth / textScale;
                   final showProgress = availableWidth >= 600;
+                  final dockSubtitle = track == null
+                      ? ''
+                      : (track.album.isNotEmpty ? track.album : track.artist);
                   final expandTarget = _PlayerExpandTarget(
                     onTap: widget.onExpand ?? _expand,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
+                      constraints: const BoxConstraints(minHeight: 46),
                       child: Row(
                         children: [
-                          _cover(coverUrl, 40, small: true),
-                          const SizedBox(width: 8),
+                          _cover(
+                            coverUrl,
+                            showProgress ? 40 : 42,
+                            small: true,
+                          ),
+                          SizedBox(width: showProgress ? 8 : 10),
                           Expanded(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -2145,7 +2187,11 @@ class _PlayerPanelState extends State<PlayerPanel> {
                                   title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodyMedium,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: showProgress
+                                        ? null
+                                        : FontWeight.w500,
+                                  ),
                                 ),
                                 if (showProgress)
                                   Text(
@@ -2153,6 +2199,15 @@ class _PlayerPanelState extends State<PlayerPanel> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.bodySmall,
+                                  )
+                                else if (dockSubtitle.isNotEmpty)
+                                  Text(
+                                    dockSubtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
                                   ),
                               ],
                             ),
@@ -2166,10 +2221,13 @@ class _PlayerPanelState extends State<PlayerPanel> {
                     Icons.skip_next_rounded,
                     track == null ? null : player.next,
                     size: 48,
+                    visualSize: showProgress ? null : 40,
+                    iconSize: showProgress ? 24 : 22,
                   );
                   final queueControl = PlaybackActionButton(
                     key: const ValueKey('dockQueue'),
                     size: 48,
+                    visualSize: showProgress ? null : 40,
                     showLabel: false,
                     label: '播放列表',
                     onPressed: _queue,
@@ -2179,95 +2237,113 @@ class _PlayerPanelState extends State<PlayerPanel> {
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      playControl(key: const ValueKey('dockPlayPause')),
+                      playControl(
+                        key: const ValueKey('dockPlayPause'),
+                        visualSize: showProgress ? null : 38,
+                      ),
                       nextControl,
                       queueControl,
                     ],
                   );
-                  return Padding(
+                  return Column(
                     key: ValueKey(
                       showProgress ? 'playbackDockWide' : 'playbackDockNarrow',
                     ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (showProgress)
-                          Row(
-                            children: [
-                              _button(
-                                '上一集',
-                                Icons.skip_previous_rounded,
-                                track == null ? null : player.previous,
-                                size: 48,
-                              ),
-                              playControl(key: const ValueKey('dockPlayPause')),
-                              nextControl,
-                              const SizedBox(width: 8),
-                              Expanded(flex: 2, child: expandTarget),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                flex: 3,
-                                child: Row(
-                                  children: [
-                                    Expanded(child: seekSlider(dock: true)),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${playbackTime(position)} / ${playbackTime(max)}',
-                                      key: const ValueKey('dockPlaybackTime'),
-                                      style: timeStyle,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!showProgress)
+                        LinearProgressIndicator(
+                          minHeight: 2,
+                          value: max > 0 ? position / max : 0,
+                          backgroundColor: colors.outlineVariant.withValues(
+                            alpha: 0.25,
+                          ),
+                        ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          showProgress ? 8 : 12,
+                          showProgress ? 4 : 6,
+                          8,
+                          showProgress ? 4 : 6,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (showProgress)
+                              Row(
+                                children: [
+                                  _button(
+                                    '上一集',
+                                    Icons.skip_previous_rounded,
+                                    track == null ? null : player.previous,
+                                    size: 48,
+                                  ),
+                                  playControl(
+                                    key: const ValueKey('dockPlayPause'),
+                                  ),
+                                  nextControl,
+                                  const SizedBox(width: 8),
+                                  Expanded(flex: 2, child: expandTarget),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    flex: 3,
+                                    child: Row(
+                                      children: [
+                                        Expanded(child: seekSlider(dock: true)),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '${playbackTime(position)} / ${playbackTime(max)}',
+                                          key: const ValueKey(
+                                            'dockPlaybackTime',
+                                          ),
+                                          style: timeStyle,
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  if (availableWidth >= 760)
+                                    PlaybackSpeedControl(
+                                      runtime: _runtime,
+                                      size: 48,
+                                      albumId: track?.albumId.isNotEmpty == true
+                                          ? track!.albumId
+                                          : null,
+                                    ),
+                                  if (availableWidth >= 960)
+                                    PlaybackVolumeControl(
+                                      runtime: _runtime,
+                                      vertical: true,
+                                      size: 48,
+                                    ),
+                                  if (availableWidth >= 1080)
+                                    PlaybackModeButton(runtime: _runtime),
+                                  if (availableWidth >= 1200)
+                                    PlaybackSkipButton(
+                                      runtime: _runtime,
+                                      onPressed: _skipSegments,
+                                    ),
+                                  queueControl,
+                                ],
+                              )
+                            else if (constraints.maxWidth < 280 ||
+                                textScale > 1.3)
+                              Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [expandTarget, transport],
+                              )
+                            else
+                              Row(
+                                children: [
+                                  Expanded(child: expandTarget),
+                                  const SizedBox(width: 4),
+                                  transport,
+                                ],
                               ),
-                              if (availableWidth >= 760)
-                                PlaybackSpeedControl(
-                                  runtime: _runtime,
-                                  size: 48,
-                                  albumId: track?.albumId.isNotEmpty == true
-                                      ? track!.albumId
-                                      : null,
-                                ),
-                              if (availableWidth >= 960)
-                                PlaybackVolumeControl(
-                                  runtime: _runtime,
-                                  vertical: true,
-                                  size: 48,
-                                ),
-                              if (availableWidth >= 1080)
-                                PlaybackModeButton(runtime: _runtime),
-                              if (availableWidth >= 1200)
-                                PlaybackSkipButton(
-                                  runtime: _runtime,
-                                  onPressed: _skipSegments,
-                                ),
-                              queueControl,
-                            ],
-                          )
-                        else if (constraints.maxWidth < 280 || textScale > 1.3)
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [expandTarget, transport],
-                          )
-                        else
-                          Row(
-                            children: [
-                              Expanded(child: expandTarget),
-                              transport,
-                            ],
-                          ),
-                        if (message != null) playerMessage(),
-                        if (!showProgress)
-                          LinearProgressIndicator(
-                            minHeight: 2,
-                            value: max > 0 ? position / max : 0,
-                            backgroundColor: colors.surfaceContainerHighest,
-                          ),
-                      ],
-                    ),
+                            if (message != null) playerMessage(),
+                          ],
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -2490,13 +2566,10 @@ class _PlayerPanelState extends State<PlayerPanel> {
             'lib/pages/player_panel.dart::_PlayerPanelState.build.closure#1.actionControl',
           );
           return switch (action) {
-            PlayerShortcut.mode =>
-              menuItem
-                  ? PlaybackModeButton(runtime: _runtime, menuItem: true)
-                  : SizedBox.square(
-                      dimension: 64,
-                      child: PlaybackModeButton(runtime: _runtime),
-                    ),
+            PlayerShortcut.mode => PlaybackModeButton(
+              runtime: _runtime,
+              menuItem: menuItem,
+            ),
             PlayerShortcut.speed => PlaybackSpeedControl(
               key: ValueKey((_runtime, track?.id)),
               runtime: _runtime,
@@ -2563,6 +2636,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
                   tooltip: sleepLabel,
                   icon: AppIcon(
                     sleep == null ? Icons.timer_outlined : Icons.timer,
+                    color: sleep == null ? null : colors.primary,
                   ),
                   onPressed: () {
                     AppLog.instance.trace(
@@ -2586,6 +2660,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
                       AppLog.instance.trace(
                         'lib/pages/player_panel.dart::_PlayerPanelState.build.closure#1.actionControl.closure#4',
                       );
+                      if (menuItem) _moreMenuController.close();
                       _act(() async {
                         AppLog.instance.trace(
                           'lib/pages/player_panel.dart::_PlayerPanelState.build.closure#1.actionControl.closure#4.closure#1',
@@ -3103,13 +3178,32 @@ class _RotatingPlayerCoverState extends State<_RotatingPlayerCover>
     duration: const Duration(seconds: 20),
   );
 
+  bool _reduceMotion = false;
+
   @override
   void initState() {
     AppLog.instance.trace(
       'lib/pages/player_panel.dart::_RotatingPlayerCoverState.initState',
     );
     super.initState();
-    if (widget.playing) _rotation.repeat();
+  }
+
+  @override
+  void didChangeDependencies() {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_RotatingPlayerCoverState.didChangeDependencies',
+    );
+    super.didChangeDependencies();
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (reduce) {
+      _reduceMotion = true;
+      _rotation.stop();
+    } else {
+      _reduceMotion = false;
+      if (widget.playing && !_rotation.isAnimating) {
+        _rotation.repeat();
+      }
+    }
   }
 
   @override
@@ -3119,7 +3213,7 @@ class _RotatingPlayerCoverState extends State<_RotatingPlayerCover>
     );
     super.didUpdateWidget(oldWidget);
     if (widget.playing == oldWidget.playing) return;
-    if (widget.playing) {
+    if (widget.playing && !_reduceMotion) {
       _rotation.repeat();
     } else {
       _rotation.stop();

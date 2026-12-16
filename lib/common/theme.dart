@@ -3,6 +3,7 @@
 // Original source: https://github.com/bggRGjQaUbCoE/PiliPlus (GNU GPL v3).
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 
@@ -235,7 +236,11 @@ ThemeData getThemeData({
     scaffoldBackgroundColor: colorScheme.surface,
     canvasColor: colorScheme.surface,
     materialTapTargetSize: MaterialTapTargetSize.padded,
-    splashFactory: NoSplash.splashFactory,
+    splashFactory:
+        defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS
+            ? InkSparkle.splashFactory
+            : NoSplash.splashFactory,
     hoverColor: colorScheme.onSurface.withValues(alpha: .04),
     focusColor: colorScheme.primary.withValues(alpha: .1),
     highlightColor: colorScheme.onSurface.withValues(alpha: .06),
@@ -276,12 +281,13 @@ ThemeData getThemeData({
       surfaceTintColor: Colors.transparent,
       titleTextStyle: TextStyle(
         fontFamily: fontFamily,
-        fontSize: 16,
-        fontWeight: FontWeight.normal,
+        fontSize: 18,
+        fontWeight: FontWeight.w500,
         color: colorScheme.onSurface,
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
+      height: 64,
       backgroundColor: isOled ? Colors.black : colorScheme.surfaceContainerLow,
       surfaceTintColor: Colors.transparent,
       indicatorColor: colorScheme.primary.withValues(alpha: .1),
@@ -388,7 +394,7 @@ ThemeData getThemeData({
       titleTextStyle: TextStyle(
         fontFamily: fontFamily,
         fontSize: 18,
-        fontWeight: FontWeight.normal,
+        fontWeight: FontWeight.w600,
         color: colorScheme.onSurface,
       ),
       backgroundColor: colorScheme.surface,

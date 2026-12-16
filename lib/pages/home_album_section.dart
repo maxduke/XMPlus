@@ -39,14 +39,14 @@ class HomeAlbumSection extends StatelessWidget {
         if (showHeading)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.only(top: 16, bottom: 8),
+              padding: const EdgeInsets.only(top: 12, bottom: 6),
               child: onMore == null
                   ? Text(
                       section.isRanking
                           ? '排行榜 · ${section.title}'
                           : section.title,
                       style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: 22,
+                        fontSize: 18,
                         fontWeight: FontWeight.w600,
                       ),
                     )
@@ -64,7 +64,7 @@ class HomeAlbumSection extends StatelessWidget {
                                     ? '排行榜 · ${section.title}'
                                     : section.title,
                                 style: theme.textTheme.titleLarge?.copyWith(
-                                  fontSize: 22,
+                                  fontSize: 18,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -115,7 +115,7 @@ class HomeAlbumSection extends StatelessWidget {
                 ? (width * .05).clamp(56.0, 64.0)
                 : cardWidth - 8;
             // Paragraph heights round up; reserve the same whole logical pixels.
-            final titleHeight = (scaler.scale(16) * 1.4 * 2).ceilToDouble();
+            final titleHeight = (scaler.scale(15) * 1.35 * 2).ceilToDouble();
             final extent = section.isRanking
                 ? math.max(
                     coverSize + 16,
@@ -200,9 +200,9 @@ class _HomeAlbumCard extends StatelessWidget {
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: theme.textTheme.titleMedium?.copyWith(
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: FontWeight.w600,
-        height: 1.4,
+        height: 1.35,
       ),
     );
     final artist = Text(
@@ -233,17 +233,21 @@ class _HomeAlbumCard extends StatelessWidget {
         focusColor: colors.primary.withValues(alpha: .09),
         highlightColor: colors.primary.withValues(alpha: .07),
         child: Padding(
-          padding: EdgeInsets.all(ranking ? 8 : 4),
+          padding: EdgeInsets.symmetric(
+            horizontal: ranking ? 10 : 4,
+            vertical: ranking ? 8 : 4,
+          ),
           child: ranking
               ? Row(
                   children: [
                     SizedBox(
-                      width: MediaQuery.textScalerOf(context).scale(22) * 1.5,
+                      width: MediaQuery.textScalerOf(context).scale(18) * 1.55,
                       child: Text(
                         '$rank'.padLeft(2, '0'),
                         style: theme.textTheme.titleLarge?.copyWith(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                           color: rank! <= 3
                               ? colors.primary
                               : colors.onSurfaceVariant.withValues(alpha: .65),
@@ -252,7 +256,7 @@ class _HomeAlbumCard extends StatelessWidget {
                     ),
                     if (showCover) ...[
                       CoverImage(uri: album.coverUrl, size: coverSize),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                     ],
                     Expanded(
                       child: Column(
