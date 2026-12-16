@@ -726,7 +726,19 @@ class AlbumCache extends ChangeNotifier {
         bytes[0] == 255 &&
         bytes[1] == 216 &&
         bytes[2] == 255;
-    if (!png && !jpeg) throw const FormatException('Invalid cover image');
+    final webp =
+        bytes.length >= 12 &&
+        bytes[0] == 82 &&
+        bytes[1] == 73 &&
+        bytes[2] == 70 &&
+        bytes[3] == 70 &&
+        bytes[8] == 87 &&
+        bytes[9] == 69 &&
+        bytes[10] == 66 &&
+        bytes[11] == 80;
+    if (!png && !jpeg && !webp) {
+      throw const FormatException('Invalid cover image');
+    }
     final codec = await ui.instantiateImageCodec(
       bytes,
       targetWidth: 512,
