@@ -416,13 +416,17 @@ class MediaKitAudioDriver implements AudioDriver {
     );
 
     if (_closed) return;
-    _focusInterrupted =
-        event.begin && event.type != AudioInterruptionType.unknown;
-    if (event.type == AudioInterruptionType.unknown) _playRequested = false;
+    // audio_session reports AVAudioSessionInterruptionType.began as `unknown`
+    // because iOS only supplies `shouldResume` when the interruption ends.
+    final permanentLoss =
+        event.type == AudioInterruptionType.unknown &&
+        (!Platform.isIOS || !event.begin);
+    _focusInterrupted = !Platform.isIOS && event.begin && !permanentLoss;
+    if (permanentLoss) _playRequested = false;
     if (event.begin) {
       final resume =
           _playRequested &&
-          event.type != AudioInterruptionType.unknown &&
+          !permanentLoss &&
           (_player?.state.playing == true || _resumeIntent != null);
       final intent = ++_intent;
       _resumeIntent = resume ? intent : null;
@@ -434,18 +438,18 @@ class MediaKitAudioDriver implements AudioDriver {
         if (intent != _intent) return;
         await _player?.pause();
         _emit();
-        // Keep transient focus requests registered so Android can send gain.
-        if (event.type == AudioInterruptionType.unknown) await _releaseFocus();
+        // Keep transient focus requests registered so the OS can send resume.
+        if (permanentLoss) await _releaseFocus();
       });
     } else {
       final intent = _resumeIntent;
       _resumeIntent = null;
-      if (event.type != AudioInterruptionType.unknown && intent != null) {
+      if (!permanentLoss && intent != null) {
         _event('play', () {
           AppLog.instance.trace(
             "lib/services/audio_driver.dart::MediaKitAudioDriver._interrupt.closure#2",
           );
-          return _play(intent);
+          return _play(intent, retryAfterInterruption: true);
         });
       }
     }
@@ -461,7 +465,10 @@ class MediaKitAudioDriver implements AudioDriver {
     await _session?.setActive(false);
   }
 
-  Future<AudioPlayResult> _play(int intent) async {
+  Future<AudioPlayResult> _play(
+    int intent, {
+    bool retryAfterInterruption = false,
+  }) async {
     AppLog.instance.trace(
       "lib/services/audio_driver.dart::MediaKitAudioDriver._play",
     );
@@ -474,7 +481,16 @@ class MediaKitAudioDriver implements AudioDriver {
       // audio_session reuses an existing native request, including while a
       // call has temporarily taken its focus. Wait for gain in that case.
       final interrupted = _focusInterrupted;
-      if (interrupted || !await session.setActive(true)) {
+      var activated = !interrupted && await session.setActive(true);
+      if (!activated &&
+          !interrupted &&
+          retryAfterInterruption &&
+          Platform.isIOS) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        if (!_canPlay(intent)) return AudioPlayResult.cancelled;
+        activated = await session.setActive(true);
+      }
+      if (!activated) {
         // audio_session caches even a denied request until it is abandoned.
         final current = _canPlay(intent);
         if (current) _cancelResume();
