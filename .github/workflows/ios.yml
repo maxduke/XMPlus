@@ -37,13 +37,14 @@ jobs:
           cache: true
       - name: Disable Swift Package Manager for CocoaPods compatibility
         run: flutter config --no-enable-swift-package-manager
-      - name: Set build version
-        id: version
-        run: python3 tool/release_version.py
       - name: Generate iOS scaffold
         run: |
           flutter create --platforms=ios --org teikengstudio --project-name xmly_flutter --no-pub .
+          git checkout -- pubspec.yaml pubspec.lock analysis_options.yaml .gitignore
           rm -rf test
+      - name: Set build version
+        id: version
+        run: python3 tool/release_version.py
       - name: Configure iOS project
         run: python3 tool/ios/configure_ios.py
       - name: Resolve locked dependencies
