@@ -585,6 +585,7 @@ class _DownloadPageState extends State<DownloadPage> {
   }
 
   String? _error;
+  String? _notice;
   String? _availabilityKey;
   int _availabilityEpoch = 0;
   bool _refreshingAvailability = false;
@@ -801,6 +802,7 @@ class _DownloadPageState extends State<DownloadPage> {
             "lib/pages/download_page.dart::_DownloadPageState._run.closure#1.closure#1",
           );
           _error = null;
+          _notice = null;
         });
       try {
         await operation();
@@ -923,6 +925,7 @@ class _DownloadPageState extends State<DownloadPage> {
                       const Text('仅重跑处理，不重新取流或扣时。'),
                       DropdownButton<String>(
                         isExpanded: true,
+                        icon: const AppIcon(Icons.arrow_drop_down),
                         value: format,
                         items: const [
                           DropdownMenuItem(
@@ -950,6 +953,7 @@ class _DownloadPageState extends State<DownloadPage> {
                       if (format != 'original' && format != 'flac')
                         DropdownButton<int>(
                           isExpanded: true,
+                          icon: const AppIcon(Icons.arrow_drop_down),
                           value: bitrate,
                           items: [
                             for (final value in [32, 64, 96, 128, 192])
@@ -973,6 +977,7 @@ class _DownloadPageState extends State<DownloadPage> {
                         ),
                       DropdownButton<String>(
                         isExpanded: true,
+                        icon: const AppIcon(Icons.arrow_drop_down),
                         value: conflict,
                         items: const [
                           DropdownMenuItem(
@@ -1249,9 +1254,16 @@ class _DownloadPageState extends State<DownloadPage> {
           AppLog.instance.trace(
             'lib/pages/download_page.dart::_DownloadPageState._taskBatch.closure#2',
           );
-          _error =
+          final summary =
               '${action == 'pause' ? '暂停' : '继续'}完成 $succeeded / ${selected.length} 个任务'
               '${failures.isEmpty ? '' : '；未完成项保留选中：${failures.join('；')}'}';
+          if (failures.isEmpty) {
+            _error = null;
+            _notice = summary;
+          } else {
+            _notice = null;
+            _error = summary;
+          }
         });
     } finally {
       if (mounted)
@@ -1513,6 +1525,13 @@ class _DownloadPageState extends State<DownloadPage> {
                       ),
                       if (_taskFilter.isNotEmpty)
                         Text('匹配 ${visible.length} / 共 ${tasks.length} 个任务'),
+                      if (_notice != null)
+                        Text(
+                          _notice!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                       for (final error in [
                         if (_error != null) _error!,
                         ..._autoDownloads.errors,
@@ -3151,6 +3170,26 @@ class _DownloadPageState extends State<DownloadPage> {
                         },
                   child: Text(retryLabel),
                 ),
+              if (task.active &&
+                  !(task.state == DownloadState.awaitingDebit &&
+                      task.needsConfirmation))
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: _downloadActionsBlocked
+                      ? null
+                      : () {
+                          AppLog.instance.trace(
+                            "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#3",
+                          );
+                          _run(() {
+                            AppLog.instance.trace(
+                              "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#3.closure#1",
+                            );
+                            return widget.runtime.pauseDownload(task.id);
+                          });
+                        },
+                  child: const Text('暂停'),
+                ),
             ],
           ),
           if (task.state == DownloadState.downloading ||
@@ -3204,35 +3243,17 @@ class _DownloadPageState extends State<DownloadPage> {
               TextButton(
                 onPressed: () {
                   AppLog.instance.trace(
-                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#3",
+                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#4",
                   );
 
                   _run(() {
                     AppLog.instance.trace(
-                      "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#3.closure#1",
+                      "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#4.closure#1",
                     );
                     return widget.runtime.pauseDownload(task.id);
                   });
                 },
                 child: const Text('暂停'),
-              ),
-            if (task.processingFailed &&
-                (task.state == DownloadState.failed ||
-                    task.state == DownloadState.paused ||
-                    task.state == DownloadState.cancelled))
-              TextButton(
-                onPressed: () {
-                  AppLog.instance.trace(
-                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#4",
-                  );
-                  _run(() {
-                    AppLog.instance.trace(
-                      "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#4.closure#1",
-                    );
-                    return _reacquire(task);
-                  });
-                },
-                child: const Text('重新获取音频'),
               ),
             if (task.processingFailed &&
                 (task.state == DownloadState.failed ||
@@ -3247,6 +3268,24 @@ class _DownloadPageState extends State<DownloadPage> {
                     AppLog.instance.trace(
                       "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#5.closure#1",
                     );
+                    return _reacquire(task);
+                  });
+                },
+                child: const Text('重新获取音频'),
+              ),
+            if (task.processingFailed &&
+                (task.state == DownloadState.failed ||
+                    task.state == DownloadState.paused ||
+                    task.state == DownloadState.cancelled))
+              TextButton(
+                onPressed: () {
+                  AppLog.instance.trace(
+                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#6",
+                  );
+                  _run(() {
+                    AppLog.instance.trace(
+                      "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#6.closure#1",
+                    );
                     return _adjustProcessing(task);
                   });
                 },
@@ -3257,11 +3296,11 @@ class _DownloadPageState extends State<DownloadPage> {
                   ? null
                   : () {
                       AppLog.instance.trace(
-                        "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#6",
+                        "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#7",
                       );
                       _run(() {
                         AppLog.instance.trace(
-                          "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#6.closure#1",
+                          "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#7.closure#1",
                         );
                         return _cancel(task);
                       });
@@ -3272,11 +3311,11 @@ class _DownloadPageState extends State<DownloadPage> {
               TextButton(
                 onPressed: () {
                   AppLog.instance.trace(
-                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#7",
+                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#8",
                   );
                   _run(() {
                     AppLog.instance.trace(
-                      "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#7.closure#1",
+                      "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#8.closure#1",
                     );
                     return _relocate(task);
                   });
@@ -3286,11 +3325,11 @@ class _DownloadPageState extends State<DownloadPage> {
             TextButton(
               onPressed: () {
                 AppLog.instance.trace(
-                  "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#8",
+                  "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#9",
                 );
                 _run(() {
                   AppLog.instance.trace(
-                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#8.closure#1",
+                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#9.closure#1",
                   );
                   return _open(task);
                 }, recoverable: true);
@@ -3301,11 +3340,11 @@ class _DownloadPageState extends State<DownloadPage> {
               TextButton(
                 onPressed: () {
                   AppLog.instance.trace(
-                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#9",
+                    "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#10",
                   );
                   _run(() {
                     AppLog.instance.trace(
-                      "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#9.closure#1",
+                      "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#10.closure#1",
                     );
                     return _delete(task);
                   });

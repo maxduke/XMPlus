@@ -202,9 +202,23 @@ class PlayerService {
       },
       clock: _clock,
     );
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    AppLog.instance.trace(
+      "lib/services/player_service.dart::PlayerService._syncTimer",
+    );
+
+    final active = !_closed && (_source != null || policy.deadline != null);
+    if (!active) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
       AppLog.instance.trace(
-        "lib/services/player_service.dart::PlayerService.new.closure#7",
+        "lib/services/player_service.dart::PlayerService._syncTimer.closure#1",
       );
       _background(tick);
     });
@@ -2117,6 +2131,7 @@ class PlayerService {
       return;
     }
     _source = source;
+    _syncTimer();
     final settings = effectiveSettings;
     final saved =
         resumePosition ??
@@ -3223,6 +3238,10 @@ class PlayerService {
       await _sleep(sleep);
       return;
     }
+    if (_source == null && policy.deadline == null) {
+      _syncTimer();
+      return;
+    }
     if (_source != null) {
       if (!_source!.supportsRanges) status = '此音频暂不支持快速跳转，跳转时可能需要等待';
       await ledger.sampleCurrentState();
@@ -3616,6 +3635,7 @@ class PlayerService {
     ++_sleepRevision;
     _pendingSleepRevision = null;
     policy.armSleep(request);
+    _syncTimer();
     _notify();
   }
 
@@ -3628,6 +3648,7 @@ class PlayerService {
     ++_sleepRevision;
     _pendingSleepRevision = null;
     policy.cancelSleep();
+    _syncTimer();
     _notify();
   }
 
@@ -3642,6 +3663,7 @@ class PlayerService {
     final revision = _sleepRevision;
     if (invalidateRequest) _newRequest();
     _sleepStopped = true;
+    _syncTimer();
     await _pause(sleep: true);
     // Cancellation or replacement revokes an expiry still saving its pause.
     if (revision != _sleepRevision) return;
@@ -4346,6 +4368,7 @@ class PlayerService {
 
     final source = _source;
     _source = null;
+    _syncTimer();
     _focusDenied = false;
     _cloudResumeEpoch = null;
     await source?.release?.call();
@@ -4390,6 +4413,10 @@ class PlayerService {
       }
     }
     await _driver.stop(retainFocus: retainFocus);
+    if (_source == null && policy.deadline == null) {
+      _syncTimer();
+      return;
+    }
     if (_source != null) {
       AppLog.instance.write(
         AppLogLevel.info,
@@ -4463,9 +4490,9 @@ class PlayerService {
         );
 
         if (!quiesced) await quiesce();
-        _timer?.cancel();
-        await _official.close();
         _closed = true;
+        _syncTimer();
+        await _official.close();
       },
       _driverEvents.cancel,
       _downloadEvents.cancel,

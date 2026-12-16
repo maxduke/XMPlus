@@ -1264,6 +1264,14 @@ class _PlayerPanelState extends State<PlayerPanel> {
     });
   }
 
+  static String _formatShortCount(int count) {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_PlayerPanelState._formatShortCount',
+    );
+    if (count < 10000) return '$count';
+    return '${(count / 10000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}万';
+  }
+
   Widget _likeControl(Track? track, {bool menuItem = false}) {
     AppLog.instance.trace(
       "lib/pages/player_panel.dart::_PlayerPanelState._likeControl",
@@ -1294,7 +1302,9 @@ class _PlayerPanelState extends State<PlayerPanel> {
       menuValue: menuItem
           ? (_likeBusy
                 ? '处理中'
-                : count?.toString() ?? (current && _liked ? '已点赞' : null))
+                : count == null
+                ? (current && _liked ? '已点赞' : null)
+                : _formatShortCount(count))
           : null,
       menuTrailing: retry,
       tooltip: current && _likeError != null
@@ -1312,14 +1322,20 @@ class _PlayerPanelState extends State<PlayerPanel> {
               AppLog.instance.trace(
                 "lib/pages/player_panel.dart::_PlayerPanelState._likeControl.closure#2",
               );
+              unawaited(HapticFeedback.selectionClick());
               unawaited(_likeAction(track));
             },
       icon: AppIcon(
         current && _liked ? Icons.thumb_up_rounded : Icons.thumb_up_outlined,
         size: 20,
+        color: current && _liked ? Theme.of(context).colorScheme.primary : null,
         semanticLabel: current && _liked ? '取消点赞' : '点赞',
       ),
-      label: menuItem ? '点赞' : count?.toString() ?? '点赞',
+      label: menuItem
+          ? '点赞'
+          : count == null
+          ? '点赞'
+          : _formatShortCount(count),
     );
     return menuItem || retry == null
         ? control
@@ -1554,7 +1570,9 @@ class _PlayerPanelState extends State<PlayerPanel> {
                 ? '处理中'
                 : _favoriteError != null
                 ? '待重试'
-                : count?.toString() ?? (_favorite == true ? '已收藏' : null))
+                : count == null
+                ? (_favorite == true ? '已收藏' : null)
+                : _formatShortCount(count))
           : null,
       menuTrailing: retry,
       tooltip:
@@ -1566,6 +1584,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
               AppLog.instance.trace(
                 "lib/pages/player_panel.dart::_PlayerPanelState._favoriteControl.closure#1",
               );
+              unawaited(HapticFeedback.selectionClick());
               if (_favoriteError != null) {
                 _refreshFavorite();
               } else {
@@ -1577,8 +1596,13 @@ class _PlayerPanelState extends State<PlayerPanel> {
             ? Icons.favorite_rounded
             : Icons.favorite_border_rounded,
         size: 20,
+        color: _favorite == true ? Theme.of(context).colorScheme.primary : null,
       ),
-      label: menuItem ? '收藏' : count?.toString() ?? '收藏',
+      label: menuItem
+          ? '收藏'
+          : count == null
+          ? '收藏'
+          : _formatShortCount(count),
     );
     return menuItem || retry == null
         ? control
@@ -1657,6 +1681,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
 
       final player = _runtime.player;
       if (player.current == null || _cancelling) return;
+      unawaited(HapticFeedback.selectionClick());
       if (!player.loading && !(_busy && player.playing)) {
         return _act(player.playing ? player.pause : player.resume);
       }
@@ -1952,8 +1977,9 @@ class _PlayerPanelState extends State<PlayerPanel> {
                 unawaited(_playPause());
               };
         final coverUrl = track?.coverUrl?.toString();
-        final compact = MediaQuery.sizeOf(context).width < 400;
-        final widePlayer = MediaQuery.sizeOf(context).width >= 920;
+        final mediaSize = MediaQuery.sizeOf(context);
+        final compact = mediaSize.height < 560 || mediaSize.width < 320;
+        final widePlayer = mediaSize.width >= 920;
         Widget playControl({
           required Key key,
           double size = 48,
@@ -1975,7 +2001,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
             tooltip: _keyHint(playLabel, '空格'),
             onPressed: play,
             icon: SizedBox.square(
-              dimension: showCover ? size - 8 : 26,
+              dimension: showCover ? size - 8 : 36,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -1999,11 +2025,12 @@ class _PlayerPanelState extends State<PlayerPanel> {
                       player.buffering ||
                       _busy ||
                       _cancelling)
-                    CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: showCover
-                          ? Colors.white
-                          : colors.onPrimaryContainer,
+                    SizedBox.square(
+                      dimension: showCover ? size - 8 : 36,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: showCover ? Colors.white : colors.onPrimary,
+                      ),
                     ),
                   AppIcon(
                     canPause ? Icons.pause_rounded : Icons.play_arrow_rounded,
@@ -2490,13 +2517,10 @@ class _PlayerPanelState extends State<PlayerPanel> {
             'lib/pages/player_panel.dart::_PlayerPanelState.build.closure#1.actionControl',
           );
           return switch (action) {
-            PlayerShortcut.mode =>
-              menuItem
-                  ? PlaybackModeButton(runtime: _runtime, menuItem: true)
-                  : SizedBox.square(
-                      dimension: 64,
-                      child: PlaybackModeButton(runtime: _runtime),
-                    ),
+            PlayerShortcut.mode => PlaybackModeButton(
+              runtime: _runtime,
+              menuItem: menuItem,
+            ),
             PlayerShortcut.speed => PlaybackSpeedControl(
               key: ValueKey((_runtime, track?.id)),
               runtime: _runtime,
@@ -2563,6 +2587,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
                   tooltip: sleepLabel,
                   icon: AppIcon(
                     sleep == null ? Icons.timer_outlined : Icons.timer,
+                    color: sleep == null ? null : colors.primary,
                   ),
                   onPressed: () {
                     AppLog.instance.trace(
@@ -2586,6 +2611,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
                       AppLog.instance.trace(
                         'lib/pages/player_panel.dart::_PlayerPanelState.build.closure#1.actionControl.closure#4',
                       );
+                      if (menuItem) _moreMenuController.close();
                       _act(() async {
                         AppLog.instance.trace(
                           'lib/pages/player_panel.dart::_PlayerPanelState.build.closure#1.actionControl.closure#4.closure#1',
@@ -3103,13 +3129,32 @@ class _RotatingPlayerCoverState extends State<_RotatingPlayerCover>
     duration: const Duration(seconds: 20),
   );
 
+  bool _reduceMotion = false;
+
   @override
   void initState() {
     AppLog.instance.trace(
       'lib/pages/player_panel.dart::_RotatingPlayerCoverState.initState',
     );
     super.initState();
-    if (widget.playing) _rotation.repeat();
+  }
+
+  @override
+  void didChangeDependencies() {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_RotatingPlayerCoverState.didChangeDependencies',
+    );
+    super.didChangeDependencies();
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (reduce) {
+      _reduceMotion = true;
+      _rotation.stop();
+    } else {
+      _reduceMotion = false;
+      if (widget.playing && !_rotation.isAnimating) {
+        _rotation.repeat();
+      }
+    }
   }
 
   @override
@@ -3119,7 +3164,7 @@ class _RotatingPlayerCoverState extends State<_RotatingPlayerCover>
     );
     super.didUpdateWidget(oldWidget);
     if (widget.playing == oldWidget.playing) return;
-    if (widget.playing) {
+    if (widget.playing && !_reduceMotion) {
       _rotation.repeat();
     } else {
       _rotation.stop();

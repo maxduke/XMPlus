@@ -124,6 +124,7 @@ class AlbumCache extends ChangeNotifier {
             CachedAlbum? latest;
             var revision = 0;
             String? fallbackCover;
+            final coverCache = <String, String?>{};
             for (var slot = 0; slot < 2; slot++) {
               try {
                 final file = File(p.join(entry.path, 'index.$slot.json'));
@@ -151,7 +152,11 @@ class AlbumCache extends ChangeNotifier {
                     throw const FormatException();
                   tracks[track.id] = track;
                 }
-                final cover = await _localCover(entry.path, value['cover']);
+                final cover = await _localCover(
+                  entry.path,
+                  value['cover'],
+                  cache: coverCache,
+                );
                 fallbackCover ??= cover;
                 final currentRevision = value['revision'] as int;
                 if (currentRevision > revision) {
@@ -628,7 +633,11 @@ class AlbumCache extends ChangeNotifier {
     }
   }
 
-  static Future<String?> _localCover(String directory, Object? name) async {
+  static Future<String?> _localCover(
+    String directory,
+    Object? name, {
+    Map<String, String?>? cache,
+  }) async {
     AppLog.instance.trace(
       "lib/services/album_cache.dart::AlbumCache._localCover",
     );
@@ -636,15 +645,22 @@ class AlbumCache extends ChangeNotifier {
     if (name == null) return null;
     if (name is! String || !RegExp(r'^[a-f0-9]{64}\.cover$').hasMatch(name))
       throw const FormatException('Invalid cover path');
+    if (cache != null && cache.containsKey(name)) return cache[name];
     final file = File(p.join(directory, name));
     try {
       if (await FileSystemEntity.type(file.path, followLinks: false) !=
               FileSystemEntityType.file ||
-          await file.length() > _maxCoverBytes)
+          await file.length() > _maxCoverBytes) {
+        if (cache != null) cache[name] = null;
         return null;
+      }
       final bytes = await file.readAsBytes();
-      if ('${sha256.convert(bytes)}.cover' != name) return null;
+      if ('${sha256.convert(bytes)}.cover' != name) {
+        if (cache != null) cache[name] = null;
+        return null;
+      }
       await _validateImage(bytes);
+      if (cache != null) cache[name] = file.path;
       return file.path;
     } catch (error, stack) {
       AppLog.instance.write(
@@ -654,6 +670,7 @@ class AlbumCache extends ChangeNotifier {
         error: error,
         stackTrace: stack,
       );
+      if (cache != null) cache[name] = null;
       return null;
     }
   }

@@ -382,6 +382,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
                           child: DropdownButtonHideUnderline(
                             child: DropdownButton<AppLogLevel>(
                               isExpanded: true,
+                              icon: const AppIcon(Icons.arrow_drop_down),
                               value: _log.level,
                               items: [
                                 for (final level in AppLogLevel.values)
@@ -415,6 +416,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
                           child: DropdownButtonHideUnderline(
                             child: DropdownButton<String>(
                               isExpanded: true,
+                              icon: const AppIcon(Icons.arrow_drop_down),
                               value: _selected,
                               hint: const Text('暂无日志'),
                               items: [

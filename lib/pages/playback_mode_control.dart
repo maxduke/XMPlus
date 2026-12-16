@@ -1,9 +1,25 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../common/widgets/app_icon.dart';
 import '../common/widgets/playback_action_button.dart';
 import '../services/app_log.dart';
 import '../services/app_runtime.dart';
+
+String playbackModeShortLabel(String mode) {
+  AppLog.instance.trace(
+    "lib/pages/playback_mode_control.dart::playbackModeShortLabel",
+  );
+
+  return switch (mode) {
+    'single' => '单曲',
+    'all' => '循环',
+    'shuffle' => '随机',
+    _ => '顺序',
+  };
+}
 
 String playbackModeLabel(String mode) {
   AppLog.instance.trace(
@@ -144,25 +160,21 @@ class _PlaybackModeButtonState extends State<PlaybackModeButton> {
                     AppLog.instance.trace(
                       "lib/pages/playback_mode_control.dart::_PlaybackModeButtonState.build.closure#1.closure#2.closure#1",
                     );
+                    unawaited(HapticFeedback.selectionClick());
                     controller.isOpen ? controller.close() : controller.open();
                   };
             final icon = AppIcon(
               playbackModeIcon(mode),
+              size: 20,
               color: mode == 'off' ? null : colors.primary,
             );
-            if (widget.menuItem) {
-              return PlaybackActionButton(
-                key: const ValueKey('playbackModeMenu'),
-                menuItem: true,
-                menuValue: _saving ? '保存中' : playbackModeLabel(mode),
-                label: '播放模式',
-                tooltip: playbackModeLabel(mode),
-                icon: icon,
-                onPressed: onPressed,
-              );
-            }
-            return IconButton(
+            return PlaybackActionButton(
               key: const ValueKey('playbackModeMenu'),
+              menuItem: widget.menuItem,
+              menuValue: widget.menuItem
+                  ? (_saving ? '保存中' : playbackModeLabel(mode))
+                  : null,
+              label: widget.menuItem ? '播放模式' : playbackModeShortLabel(mode),
               tooltip: playbackModeLabel(mode),
               icon: icon,
               onPressed: onPressed,

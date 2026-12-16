@@ -896,7 +896,7 @@ const _GripHorizontal = <List<double>>[
 const _Menu = <List<double>>[
   <double>[0, 4, 6, 1, 20, 6],
   <double>[0, 4, 12, 1, 20, 12],
-  <double>[0, 4, 20, 1, 20, 20],
+  <double>[0, 4, 18, 1, 20, 18],
 ];
 
 // Lucide: headphones.

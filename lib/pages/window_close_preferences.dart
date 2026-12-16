@@ -333,6 +333,7 @@ class _WindowClosePreferenceState extends State<WindowClosePreference> {
             const Text('关闭主窗口时'),
             DropdownButton<WindowCloseAction>(
               isExpanded: true,
+              icon: const AppIcon(Icons.arrow_drop_down),
               value: WindowCloseAction.read(widget.runtime),
               items: WindowCloseAction.values.map((action) {
                 AppLog.instance.trace(

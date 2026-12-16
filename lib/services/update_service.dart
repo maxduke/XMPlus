@@ -548,6 +548,7 @@ class UpdateService extends ChangeNotifier {
     // A GitHub cooldown must not block the independent website request.
     final retryAt = _githubRetryAt ?? _preferences['githubRetryAt'];
     if (retryAt is int && retryAt > DateTime.now().millisecondsSinceEpoch) {
+      if (selected == UpdateSource.automatic) return _xinLatest();
       throw const _GitHubDeferred();
     }
     try {
@@ -559,13 +560,19 @@ class UpdateService extends ChangeNotifier {
           (response.statusCode == 403 || response.statusCode == 429)) {
         _githubRetryAt = _githubRetryDeadline(response.headers);
         if (!_disposed) await _save({'githubRetryAt': _githubRetryAt});
+        if (selected == UpdateSource.automatic) return _xinLatest();
         throw const _GitHubDeferred();
       }
-      // Only failure to establish a connection triggers the automatic fallback.
-      // HTTP failures, TLS errors and response timeouts stay on the chosen source.
+      // Network/connection failures in automatic mode fall back to Xin mirror.
       if (selected != UpdateSource.automatic ||
-          failure.type != DioExceptionType.connectionTimeout)
+          !const {
+            DioExceptionType.connectionTimeout,
+            DioExceptionType.connectionError,
+            DioExceptionType.receiveTimeout,
+            DioExceptionType.sendTimeout,
+          }.contains(failure.type)) {
         rethrow;
+      }
       return _xinLatest();
     }
   }

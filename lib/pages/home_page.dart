@@ -1033,73 +1033,84 @@ class _HomeContinueListeningState extends State<_HomeContinueListening> {
         if (runtime.restoringBackup || runtime.restoreNeedsReload) {
           return const SizedBox.shrink();
         }
-        final record = _latestRecord();
         final player = runtime.player;
+        if (player.playing &&
+            player.current != null &&
+            _record?.track.id == player.current!.id) {
+          return const SizedBox.shrink();
+        }
+        final record = _latestRecord();
         if (record == null || player.current?.id == record.track.id) {
           return const SizedBox.shrink();
         }
+        final canContinue = !(_busy || player.loading || runtime.closing);
+        final onContinue = canContinue
+            ? () {
+                AppLog.instance.trace(
+                  'lib/pages/home_page.dart::_HomeContinueListeningState.build.closure#1.closure#1',
+                );
+                _continue(record);
+              }
+            : null;
         return Card(
           key: const ValueKey('homeContinueListening'),
           margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
           elevation: 0,
+          clipBehavior: Clip.antiAlias,
           color: Theme.of(context).colorScheme.surfaceContainerLow,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                CoverImage(
-                  uri: record.track.coverUrl,
-                  localPath: record.track.albumId.isEmpty
-                      ? null
-                      : runtime.albumCache[record.track.albumId]?.coverPath,
-                  size: 48,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '继续收听',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                      Text(
-                        record.track.title.isEmpty
-                            ? record.track.id
-                            : record.track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      Text(
-                        '${playbackTime(record.position)} / ${playbackTime(record.track.duration)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 4),
-                      LinearProgressIndicator(
-                        value: record.position / record.track.duration,
-                        minHeight: 2,
-                        semanticsLabel: '已听进度',
-                      ),
-                    ],
+          child: InkWell(
+            onTap: onContinue,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  CoverImage(
+                    uri: record.track.coverUrl,
+                    localPath: record.track.albumId.isEmpty
+                        ? null
+                        : runtime.albumCache[record.track.albumId]?.coverPath,
+                    size: 48,
                   ),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: _busy || player.loading || runtime.closing
-                      ? null
-                      : () {
-                          AppLog.instance.trace(
-                            'lib/pages/home_page.dart::_HomeContinueListeningState.build.closure#1.closure#1',
-                          );
-                          _continue(record);
-                        },
-                  child: Text(_busy ? '准备中' : '继续'),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '继续收听',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                        Text(
+                          record.track.title.isEmpty
+                              ? record.track.id
+                              : record.track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        Text(
+                          '${playbackTime(record.position)} / ${playbackTime(record.track.duration)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 4),
+                        LinearProgressIndicator(
+                          value: record.position / record.track.duration,
+                          minHeight: 2,
+                          semanticsLabel: '已听进度',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: onContinue,
+                    child: Text(_busy ? '准备中' : '继续'),
+                  ),
+                ],
+              ),
             ),
           ),
         );

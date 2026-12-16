@@ -476,6 +476,7 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
                 key: ValueKey('format:$_format'),
                 initialValue: _format,
                 isExpanded: true,
+                icon: const AppIcon(Icons.arrow_drop_down),
                 decoration: const InputDecoration(labelText: '输出格式'),
                 items: _formats.entries.map((entry) {
                   AppLog.instance.trace(
@@ -510,6 +511,7 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
                   key: ValueKey('bitrate:$_bitrate'),
                   initialValue: _bitrate,
                   isExpanded: true,
+                  icon: const AppIcon(Icons.arrow_drop_down),
                   decoration: const InputDecoration(labelText: '码率'),
                   items: _bitrates.map((value) {
                     AppLog.instance.trace(

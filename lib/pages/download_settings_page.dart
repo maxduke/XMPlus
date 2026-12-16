@@ -557,6 +557,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
             DropdownButtonFormField<String>(
               initialValue: _settings['quality'] as String? ?? 'auto',
               isExpanded: true,
+              icon: const AppIcon(Icons.arrow_drop_down),
               decoration: const InputDecoration(labelText: '音质'),
               items: const [
                 DropdownMenuItem(value: 'auto', child: Text('自动（优先最高音质）')),
@@ -619,6 +620,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
             DropdownButtonFormField<String>(
               initialValue: _settings['conflict'] as String? ?? 'skip',
               isExpanded: true,
+              icon: const AppIcon(Icons.arrow_drop_down),
               decoration: const InputDecoration(labelText: '同名文件'),
               items: const [
                 DropdownMenuItem(value: 'skip', child: Text('校验后跳过')),

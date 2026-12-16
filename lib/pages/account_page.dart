@@ -658,7 +658,10 @@ class _AccountPageState extends State<AccountPage> {
     }
     final remaining = verified?.remainingSeconds;
     final checked = verified?.checkedAt.toLocal();
-    final avatar = _profiles[identity]?.avatarUrl;
+    final profile = _profiles[identity];
+    final avatar = profile?.avatarUrl;
+    final nickname = profile?.nickname.trim();
+    final hasNickname = nickname != null && nickname.isNotEmpty;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -691,9 +694,22 @@ class _AccountPageState extends State<AccountPage> {
                   ),
                 ),
                 Expanded(
-                  child: AdaptiveText(
-                    '账号 $uid',
-                    style: Theme.of(context).textTheme.titleMedium,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AdaptiveText(
+                        hasNickname ? nickname : '账号 $uid',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      if (hasNickname)
+                        AdaptiveText(
+                          'UID $uid',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 if (primary)

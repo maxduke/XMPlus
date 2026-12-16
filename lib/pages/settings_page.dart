@@ -754,6 +754,7 @@ class _AboutSettings extends StatelessWidget {
                         : null,
                     trailing: DropdownButton<UpdateSource>(
                       value: updates.source,
+                      icon: const AppIcon(Icons.arrow_drop_down),
                       underline: const SizedBox.shrink(),
                       items: const [
                         DropdownMenuItem(
