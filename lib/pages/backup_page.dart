@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -260,6 +261,10 @@ class _BackupPageState extends State<BackupPage> {
       if (!_operationActive) return;
       final replacements = <String, String>{};
       for (final oldRoot in draft.missingDirectories) {
+        if (Platform.isIOS) {
+          replacements[oldRoot] = await widget.runtime.downloadRoot();
+          continue;
+        }
         if (!await _confirm(
           '下载目录已失效',
           Text('原目录：$oldRoot\n请选择新的下载目录；旧音频和缓存不会自动复制。'),

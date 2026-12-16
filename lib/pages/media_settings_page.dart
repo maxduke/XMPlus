@@ -71,10 +71,16 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
         : 64;
     _tags = tags['enabled'] is bool ? tags['enabled'] as bool : true;
     _cover = tags['cover'] is bool ? tags['cover'] as bool : false;
-    _ffmpeg.text = !Platform.isAndroid && media['ffmpegPath'] is String
+    _ffmpeg.text =
+        !Platform.isAndroid &&
+            !Platform.isIOS &&
+            media['ffmpegPath'] is String
         ? media['ffmpegPath'] as String
         : '';
-    _ffprobe.text = !Platform.isAndroid && media['ffprobePath'] is String
+    _ffprobe.text =
+        !Platform.isAndroid &&
+            !Platform.isIOS &&
+            media['ffprobePath'] is String
         ? media['ffprobePath'] as String
         : '';
   }
@@ -108,7 +114,7 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
       "lib/pages/media_settings_page.dart::_MediaSettingsPageState._validateFiles",
     );
 
-    if (Platform.isAndroid) return;
+    if (Platform.isAndroid || Platform.isIOS) return;
     for (final entry in {
       'FFmpeg': _ffmpeg.text.trim(),
       'FFprobe': _ffprobe.text.trim(),
@@ -317,7 +323,7 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
             'ffmpegPath': _ffmpeg.text.trim(),
             'ffprobePath': _ffprobe.text.trim(),
           }.entries) {
-            if (Platform.isAndroid || entry.value.isEmpty) {
+            if (Platform.isAndroid || Platform.isIOS || entry.value.isEmpty) {
               media.remove(entry.key);
             } else {
               media[entry.key] = entry.value;
@@ -574,7 +580,12 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
                         });
                       },
               ),
-              if (Platform.isAndroid)
+              if (Platform.isIOS)
+                const Padding(
+                  padding: EdgeInsets.only(top: 16),
+                  child: Text('iOS 当前版本仅支持保留原格式下载'),
+                )
+              else if (Platform.isAndroid)
                 const Padding(
                   padding: EdgeInsets.only(top: 16),
                   child: Text('Android 使用安装包随附的 FFmpeg / FFprobe，无需设置桌面工具路径。'),
@@ -583,15 +594,17 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
                 _toolField('FFmpeg', _ffmpeg),
                 _toolField('FFprobe', _ffprobe),
               ],
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton(
-                  key: const ValueKey('checkMediaTools'),
-                  onPressed: _busy ? null : _checkTools,
-                  child: const Text('检查工具版本'),
+              if (!Platform.isIOS) ...[
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton(
+                    key: const ValueKey('checkMediaTools'),
+                    onPressed: _busy ? null : _checkTools,
+                    child: const Text('检查工具版本'),
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 16),
               Wrap(
                 spacing: 8,

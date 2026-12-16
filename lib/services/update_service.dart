@@ -987,17 +987,18 @@ class UpdateService extends ChangeNotifier {
                         release.notes.isEmpty ? '此版本未提供更新说明。' : release.notes,
                       ),
                       const SizedBox(height: 8),
-                      LocalOnlyInteraction(
-                        child: TextButton(
-                          onPressed: () {
-                            AppLog.instance.trace(
-                              'lib/services/update_service.dart::UpdateService.check.closure#1.closure#1.closure#1',
-                            );
-                            Navigator.pop(dialogContext, _UpdateAction.page);
-                          },
-                          child: const Text('查看官方发布页'),
+                      if (!Platform.isIOS)
+                        LocalOnlyInteraction(
+                          child: TextButton(
+                            onPressed: () {
+                              AppLog.instance.trace(
+                                'lib/services/update_service.dart::UpdateService.check.closure#1.closure#1.closure#1',
+                              );
+                              Navigator.pop(dialogContext, _UpdateAction.page);
+                            },
+                            child: const Text('查看官方发布页'),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -1031,9 +1032,14 @@ class UpdateService extends ChangeNotifier {
                       AppLog.instance.trace(
                         'lib/services/update_service.dart::UpdateService.check.closure#1.closure#1.closure#4',
                       );
-                      Navigator.pop(dialogContext, _UpdateAction.download);
+                      Navigator.pop(
+                        dialogContext,
+                        Platform.isIOS
+                            ? _UpdateAction.page
+                            : _UpdateAction.download,
+                      );
                     },
-                    child: const Text('下载更新'),
+                    child: Text(Platform.isIOS ? '前往发布页' : '下载更新'),
                   ),
                 ),
               ],

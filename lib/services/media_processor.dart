@@ -82,6 +82,7 @@ class MediaProcessor {
       "lib/services/media_processor.dart::MediaProcessor.checkTools",
     );
 
+    if (Platform.isIOS) return;
     for (final entry in [(ffmpegPath, 'ffmpeg'), (ffprobePath, 'ffprobe')]) {
       final output = await _run(
         entry.$1,
@@ -284,7 +285,7 @@ class MediaProcessor {
       "lib/services/media_processor.dart::MediaProcessor._override",
     );
 
-    if (Platform.isAndroid) return fallback;
+    if (Platform.isAndroid || Platform.isIOS) return fallback;
     final value = options[key];
     if (value == null || value == '') return fallback;
     if (value is! String || !p.isAbsolute(value)) {
@@ -303,6 +304,9 @@ class MediaProcessor {
     );
 
     await checkpoint?.call();
+    if (Platform.isIOS) {
+      return _processIosOriginal(sourcePath, task, checkpoint);
+    }
     final source = await _localFile(sourcePath);
     await checkTools(checkpoint: checkpoint);
     final input = await _probe(source, checkpoint);
@@ -1117,6 +1121,252 @@ class MediaProcessor {
     }
     converter.close();
     return sink.value!.toString();
+  }
+
+  static Future<String> _iosExtension(String sourcePath, Track track) async {
+    AppLog.instance.trace(
+      "lib/services/media_processor.dart::MediaProcessor._iosExtension",
+    );
+
+    final file = await File(sourcePath).open();
+    late final List<int> bytes;
+    try {
+      bytes = await file.read(16);
+    } finally {
+      await file.close();
+    }
+    if (bytes.length >= 8 &&
+        bytes[4] == 0x66 &&
+        bytes[5] == 0x74 &&
+        bytes[6] == 0x79 &&
+        bytes[7] == 0x70) {
+      return 'm4a';
+    }
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x66 &&
+        bytes[1] == 0x4C &&
+        bytes[2] == 0x61 &&
+        bytes[3] == 0x43) {
+      return 'flac';
+    }
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x4F &&
+        bytes[1] == 0x67 &&
+        bytes[2] == 0x67 &&
+        bytes[3] == 0x53) {
+      return 'ogg';
+    }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0x49 &&
+        bytes[1] == 0x44 &&
+        bytes[2] == 0x33) {
+      return 'mp3';
+    }
+    if (bytes.length >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xF6) == 0xF0) {
+      return 'aac';
+    }
+    if (bytes.length >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) {
+      return 'mp3';
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46) {
+      return 'wav';
+    }
+    final urlExt = p
+        .extension(track.audioUrl?.path ?? '')
+        .toLowerCase()
+        .replaceFirst('.', '');
+    if (const {
+      'mp3',
+      'm4a',
+      'm4b',
+      'aac',
+      'flac',
+      'ogg',
+      'wav',
+    }.contains(urlExt)) {
+      return urlExt;
+    }
+    return 'm4a';
+  }
+
+  Future<MediaResult> _processIosOriginal(
+    String sourcePath,
+    DownloadTask task,
+    Future<void> Function()? checkpoint,
+  ) async {
+    AppLog.instance.trace(
+      "lib/services/media_processor.dart::MediaProcessor._processIosOriginal",
+    );
+
+    final source = await _localFile(sourcePath);
+    final media = xmlyMap(task.settings['media']);
+    final tags = xmlyMap(task.settings['tags']);
+    final format = media['format'] ?? 'original';
+    if (format != 'original') {
+      throw const XmlyException('media_format', 'iOS 当前版本仅支持保留原格式下载');
+    }
+    final download = xmlyMap(task.settings['download']);
+    final minimum = download['minimumFreeMiB'] ?? 512;
+    if (minimum is! int) throw const XmlyException('invalid_space', '可用空间设置无效');
+    final sourceSize = await File(source).length();
+    await _paths.checkRoot(
+      task.rootDirectory,
+      minimumFreeMiB: minimum,
+      reserveBytes: sourceSize * 2,
+    );
+    final extension = await _iosExtension(source, task.track);
+    final total =
+        xmlyPositive(task.track.raw['totalCount']) ??
+        xmlyPositive(task.track.raw['total']);
+    final target = _paths.targetPath(
+      root: task.rootDirectory,
+      track: task.track,
+      extension: extension,
+      settings: task.settings,
+      totalTracks: total,
+    );
+    await Directory(p.dirname(target)).create(recursive: true);
+    final sourceDigest = await _fileHash(source, checkpoint);
+    final signature = sha256
+        .convert(
+          utf8.encode(
+            jsonEncode({
+              'task': task.id,
+              'account': task.accountIdentity,
+              'track': task.track.toJson(),
+              'media': media,
+              'tags': tags,
+              'iosOriginal': 1,
+              'source': sourceDigest,
+            }),
+          ),
+        )
+        .toString();
+    final warnings = <String>[];
+    if (_boolean(tags, 'enabled', true) || _boolean(tags, 'cover', false)) {
+      warnings.add('iOS 当前版本仅保留原格式音频，未写入标签和封面');
+    }
+    return _withOutputLock(() async {
+      AppLog.instance.trace(
+        "lib/services/media_processor.dart::MediaProcessor._processIosOriginal.closure#1",
+      );
+
+      await checkpoint?.call();
+      final conflict = download['conflict'] ?? 'skip';
+      if (conflict is! String) {
+        throw const XmlyException('invalid_conflict', '同名文件处理方式无效');
+      }
+      final prior = task.finalPath;
+      if (conflict == 'skip') {
+        for (final candidate in {
+          target,
+          if (prior != null && p.isWithin(task.rootDirectory, prior)) prior,
+        }) {
+          if (await FileSystemEntity.type(candidate, followLinks: false) !=
+              FileSystemEntityType.file) {
+            continue;
+          }
+          final manifest = File(
+            '$candidate${DownloadPaths.mediaManifestSuffix}',
+          );
+          if (!await manifest.exists() || await manifest.length() > 16384) {
+            continue;
+          }
+          try {
+            final saved = xmlyMap(jsonDecode(await manifest.readAsString()));
+            if (saved['version'] == 1 &&
+                saved['signature'] == signature &&
+                saved['bytes'] == await File(candidate).length() &&
+                saved['sha256'] == await _fileHash(candidate, checkpoint)) {
+              return MediaResult(
+                path: candidate,
+                warnings: warnings,
+                probe: const <String, dynamic>{},
+              );
+            }
+          } on _MediaCancelled {
+            rethrow;
+          } on FileSystemException {
+            continue;
+          } on FormatException {
+            continue;
+          }
+        }
+      }
+      final destination = await _paths.chooseDestination(
+        target,
+        conflict: conflict,
+      );
+      if (p.equals(source, absoluteFilePath(destination))) {
+        throw const XmlyException('invalid_commit', '源音频不能作为输出文件');
+      }
+      if (conflict == 'skip' &&
+          await FileSystemEntity.type(destination, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        throw const XmlyException('destination_exists', '同名文件无法验证，请选择覆盖或添加编号');
+      }
+      final temporary = await Directory(
+        p.dirname(destination),
+      ).createTemp(DownloadPaths.mediaTemporaryPrefix);
+      try {
+        final output = p.join(temporary.path, 'output.$extension');
+        await _copy(source, output, checkpoint);
+        final digest = await _fileHash(output, checkpoint);
+        final manifest = File(p.join(temporary.path, 'manifest.json'));
+        await manifest.writeAsString(
+          jsonEncode({
+            'version': 1,
+            'signature': signature,
+            'sha256': digest,
+            'bytes': await File(output).length(),
+          }),
+          flush: true,
+        );
+        await checkpoint?.call();
+        await _paths.commit(
+          output,
+          destination,
+          overwrite: conflict == 'overwrite',
+        );
+        try {
+          await _paths.commit(
+            manifest.path,
+            '$destination${DownloadPaths.mediaManifestSuffix}',
+            overwrite: true,
+          );
+        } catch (error, stack) {
+          AppLog.instance.write(
+            AppLogLevel.warning,
+            'media',
+            '保存校验记录失败',
+            error: error,
+            stackTrace: stack,
+          );
+          warnings.add('校验记录保存失败，重试时不会自动跳过此文件');
+        }
+        return MediaResult(
+          path: destination,
+          warnings: warnings,
+          probe: const <String, dynamic>{},
+        );
+      } finally {
+        try {
+          await temporary.delete(recursive: true);
+        } on FileSystemException catch (error, stack) {
+          AppLog.instance.write(
+            AppLogLevel.warning,
+            'media',
+            '清理临时输出失败',
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      }
+    }, checkpoint);
   }
 
   static Future<void> _copy(

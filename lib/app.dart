@@ -475,7 +475,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
           await AppLog.instance.close();
           if (Platform.isAndroid) {
             await SystemNavigator.pop();
-          } else {
+          } else if (!Platform.isIOS) {
             await windowManager.setPreventClose(false);
             await windowManager.close();
           }
@@ -728,11 +728,13 @@ class _MyAppState extends State<MyApp> with WindowListener {
 
   Widget _buildPlayerLayout(BuildContext context, Widget navigator) {
     AppLog.instance.trace('lib/app.dart::_MyAppState._buildPlayerLayout');
-    final android = Theme.of(context).platform == TargetPlatform.android;
-    final route = android ? _playerRoutes.playerTransition : null;
+    final platform = Theme.of(context).platform;
+    final mobile =
+        platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+    final route = mobile ? _playerRoutes.playerTransition : null;
     final blocked = _playerRoutes.current is PopupRoute || route != null;
     final showNavigation =
-        android &&
+        mobile &&
         _playerRoutes.shellVisible &&
         MediaQuery.sizeOf(context).width -
                 MediaQuery.paddingOf(context).horizontal <
@@ -750,7 +752,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
               key: _playerReturnTarget,
               runtime: widget.runtime,
               navigatorKey: _navigator,
-              onExpand: !android
+              onExpand: !mobile
                   ? null
                   : () {
                       AppLog.instance.trace(
@@ -773,7 +775,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
         ),
       ),
     );
-    if (!android) {
+    if (!mobile) {
       return Column(
         children: [
           Expanded(child: navigator),
@@ -934,7 +936,8 @@ class _MyAppState extends State<MyApp> with WindowListener {
               updates: _updates,
               navigationIndex: _shellIndex,
               externalBottomNavigation:
-                  defaultTargetPlatform == TargetPlatform.android,
+                  defaultTargetPlatform == TargetPlatform.android ||
+                  defaultTargetPlatform == TargetPlatform.iOS,
               onMiniPlayer: Platform.isWindows
                   ? () {
                       AppLog.instance.trace(

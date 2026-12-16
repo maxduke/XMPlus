@@ -20,6 +20,7 @@ import '../models/xmly_models.dart';
 import '../services/auto_download_service.dart';
 import '../services/android_platform.dart';
 import '../services/file_paths.dart';
+import '../services/ios_platform.dart';
 import 'catalogue_page.dart';
 
 void _recordDownloadPageError(Object error, StackTrace stack) {
@@ -1857,9 +1858,13 @@ class _DownloadPageState extends State<DownloadPage> {
         : p.dirname(task.finalPath!);
     if (!await Directory(path).exists())
       throw const FileSystemException('Directory missing');
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       if (task.finalPath case final file?) {
-        await AndroidPlatform.openAudioFile(file);
+        if (Platform.isIOS) {
+          await IosPlatform.openAudioFile(file);
+        } else {
+          await AndroidPlatform.openAudioFile(file);
+        }
       } else if (mounted) {
         await showDialog<void>(
           context: context,

@@ -522,16 +522,18 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
             const Text('下载目录'),
             const SizedBox(height: 8),
             SelectableText(
-              _settings['rootDirectory'] as String? ?? '首次下载时使用系统下载目录',
+              _settings['rootDirectory'] as String? ??
+                  (Platform.isIOS ? '文件 App → 我的 iPhone → XMPlus' : '首次下载时使用系统下载目录'),
             ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: _directory,
-                icon: const AppIcon(Icons.folder_open),
-                label: const Text('选择目录'),
+            if (!Platform.isIOS)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _directory,
+                  icon: const AppIcon(Icons.folder_open),
+                  label: const Text('选择目录'),
+                ),
               ),
-            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('按专辑建立文件夹'),

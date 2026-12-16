@@ -946,13 +946,16 @@ class _AboutSettings extends StatelessWidget {
                   );
 
                   try {
-                    if (Platform.isAndroid) {
+                    if (Platform.isAndroid || Platform.isIOS) {
                       final version = updates.packageInfo?.version;
                       final ref = version == null ? 'main' : 'v$version';
+                      final licensesPath = Platform.isIOS
+                          ? '/teikengstudio/XMPlus/tree/$ref/licenses'
+                          : '/teikengstudio/XMPlus/tree/$ref/licenses/android';
                       if (!await launchUrl(
                         Uri.https(
                           'github.com',
-                          '/teikengstudio/XMPlus/tree/$ref/licenses/android',
+                          licensesPath,
                         ),
                         mode: LaunchMode.externalApplication,
                       )) {

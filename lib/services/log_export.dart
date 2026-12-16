@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import 'android_platform.dart';
 import 'app_log.dart';
+import 'ios_platform.dart';
 
 /// Exports only a session returned by the logger, never an arbitrary path.
 /// A null result means the caller or the platform save dialog cancelled.
@@ -42,6 +43,9 @@ Future<Uri?> exportLogSession(LogSession session, {bool Function()? canStart}) {
       if (canStart?.call() == false) return null;
       if (Platform.isAndroid) {
         return await AndroidPlatform.exportLogSnapshot(snapshot, name);
+      }
+      if (Platform.isIOS) {
+        return await IosPlatform.exportLogSnapshot(snapshot, name);
       }
       if (!Platform.isWindows) throw UnsupportedError('当前平台不支持日志文件导出');
       final selected = await FilePicker.getDirectoryPath(

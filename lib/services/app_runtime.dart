@@ -26,6 +26,7 @@ import 'player_service.dart';
 import 'system_media_service.dart';
 import 'app_log.dart';
 import 'file_paths.dart';
+import 'ios_platform.dart';
 
 class AppRuntime extends ChangeNotifier {
   AppRuntime({required this.storage, required this.secrets}) {
@@ -322,7 +323,7 @@ class AppRuntime extends ChangeNotifier {
       _cachedDownloadStates[task.id] = task.state;
     }
     await player.load();
-    if (Platform.isAndroid || Platform.isWindows) {
+    if (Platform.isAndroid || Platform.isWindows || Platform.isIOS) {
       _systemMedia = await SystemMediaService.start(
         player: player,
         albumCache: albumCache,
@@ -531,10 +532,13 @@ class AppRuntime extends ChangeNotifier {
     final parent = Platform.isAndroid
         ? await getExternalStorageDirectory() ??
               await getApplicationSupportDirectory()
+        : Platform.isIOS
+        ? await getApplicationDocumentsDirectory()
         : await getDownloadsDirectory() ??
               await getApplicationDocumentsDirectory();
     final directory = await Directory(p.join(parent.path, 'XMPlus'))
         .create(recursive: true);
+    if (Platform.isIOS) unawaited(IosPlatform.excludeFromBackup(directory.path));
     await storage.transaction((state) {
       AppLog.instance.trace(
         "lib/services/app_runtime.dart::AppRuntime.downloadRoot.closure#1",

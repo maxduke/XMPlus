@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Configure the generated Flutter iOS scaffold for XMPlus CI builds."""
+import json
+import plistlib
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+IOS_DIR = ROOT / 'ios'
+RUNNER_DIR = IOS_DIR / 'Runner'
+SWIFT_PLUGIN = Path(__file__).resolve().with_name('XmplusPlatformPlugin.swift')
+
+
+def patch_app_delegate() -> None:
+    app_delegate = RUNNER_DIR / 'AppDelegate.swift'
+    if not app_delegate.is_file():
+        raise SystemExit(f'Missing {app_delegate}')
+    source = app_delegate.read_text(encoding='utf-8')
+    plugin_code = SWIFT_PLUGIN.read_text(encoding='utf-8')
+
+    if 'XmplusPlatformPlugin' in source:
+        return
+
+    implicit_call = 'GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)'
+    legacy_call = 'GeneratedPluginRegistrant.register(with: self)'
+
+    if implicit_call in source:
+        registration = (
+            f'{implicit_call}\n'
+            '    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "XmplusPlatformPlugin") {\n'
+            '      XmplusPlatformPlugin.register(with: registrar)\n'
+            '    }'
+        )
+        source = source.replace(implicit_call, registration, 1)
+    elif legacy_call in source:
+        registration = (
+            f'{legacy_call}\n'
+            '    if let registrar = self.registrar(forPlugin: "XmplusPlatformPlugin") {\n'
+            '      XmplusPlatformPlugin.register(with: registrar)\n'
+            '    }'
+        )
+        source = source.replace(legacy_call, registration, 1)
+    else:
+        raise SystemExit('Could not find GeneratedPluginRegistrant.register call in AppDelegate.swift')
+
+    if 'import UIKit' not in source:
+        source = 'import UIKit\n' + source
+    if 'import Flutter' not in source:
+        source = 'import Flutter\n' + source
+
+    source = source.rstrip() + '\n\n' + plugin_code.strip() + '\n'
+    app_delegate.write_text(source, encoding='utf-8')
+
+
+def patch_pbxproj() -> None:
+    pbxproj = IOS_DIR / 'Runner.xcodeproj' / 'project.pbxproj'
+    if not pbxproj.is_file():
+        raise SystemExit(f'Missing {pbxproj}')
+    text = pbxproj.read_text(encoding='utf-8')
+
+    text = re.sub(
+        r'PRODUCT_BUNDLE_IDENTIFIER\s*=\s*teikengstudio\.xmly[A-Za-z0-9_-]*\.RunnerTests;',
+        'PRODUCT_BUNDLE_IDENTIFIER = teikengstudio.xmplus.RunnerTests;',
+        text,
+    )
+    text = re.sub(
+        r'PRODUCT_BUNDLE_IDENTIFIER\s*=\s*teikengstudio\.xmly[A-Za-z0-9_-]*;',
+        'PRODUCT_BUNDLE_IDENTIFIER = teikengstudio.xmplus;',
+        text,
+    )
+    text = re.sub(
+        r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[0-9.]+;',
+        'IPHONEOS_DEPLOYMENT_TARGET = 14.0;',
+        text,
+    )
+    pbxproj.write_text(text, encoding='utf-8')
+
+
+def patch_info_plist() -> None:
+    plist_path = RUNNER_DIR / 'Info.plist'
+    if not plist_path.is_file():
+        raise SystemExit(f'Missing {plist_path}')
+    with plist_path.open('rb') as f:
+        data = plistlib.load(f)
+
+    data['CFBundleDisplayName'] = 'XMPlus'
+    data['UIFileSharingEnabled'] = True
+    data['LSSupportsOpeningDocumentsInPlace'] = True
+    data['ITSAppUsesNonExemptEncryption'] = False
+
+    bg_modes = list(data.get('UIBackgroundModes', []))
+    if 'audio' not in bg_modes:
+        bg_modes.append('audio')
+    data['UIBackgroundModes'] = bg_modes
+
+    ats = dict(data.get('NSAppTransportSecurity', {}))
+    ats['NSAllowsLocalNetworking'] = True
+    data['NSAppTransportSecurity'] = ats
+
+    schemes = list(data.get('LSApplicationQueriesSchemes', []))
+    for scheme in ('https', 'http'):
+        if scheme not in schemes:
+            schemes.append(scheme)
+    data['LSApplicationQueriesSchemes'] = schemes
+
+    with plist_path.open('wb') as f:
+        plistlib.dump(data, f, sort_keys=False)
+
+
+def write_podfile() -> None:
+    podfile = IOS_DIR / 'Podfile'
+    podfile.write_text(
+        """platform :ios, '14.0'
+
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+def flutter_root
+  generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  unless File.exist?(generated_xcode_build_settings_path)
+    raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
+  end
+
+  File.foreach(generated_xcode_build_settings_path) do |line|
+    matches = line.match(/FLUTTER_ROOT\\=(.*)/)
+    return matches[1].strip if matches
+  end
+  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Generated.xcconfig, then run flutter pub get"
+end
+
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+flutter_ios_podfile_setup
+
+target 'Runner' do
+  use_frameworks!
+
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '14.0'
+    end
+  end
+end
+""",
+        encoding='utf-8',
+    )
+
+
+def generate_app_icons() -> None:
+    source_png = ROOT / 'assets' / 'branding' / 'xmplus.png'
+    iconset = RUNNER_DIR / 'Assets.xcassets' / 'AppIcon.appiconset'
+    contents_path = iconset / 'Contents.json'
+    if not source_png.is_file() or not contents_path.is_file():
+        return
+    sips = shutil.which('sips')
+    if not sips:
+        return
+
+    contents = json.loads(contents_path.read_text(encoding='utf-8'))
+    for item in contents.get('images', []):
+        filename = item.get('filename')
+        size_str = item.get('size', '')
+        scale_str = item.get('scale', '1x')
+        if not filename or 'x' not in size_str:
+            continue
+        base_w = float(size_str.split('x', 1)[0])
+        scale = float(scale_str.rstrip('x'))
+        px = int(round(base_w * scale))
+        dest = iconset / filename
+        subprocess.run(
+            [sips, '-z', str(px), str(px), str(source_png), '--out', str(dest)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+
+
+def main() -> None:
+    if not IOS_DIR.is_dir():
+        raise SystemExit(f'Missing generated {IOS_DIR} directory')
+    patch_app_delegate()
+    patch_pbxproj()
+    patch_info_plist()
+    write_podfile()
+    generate_app_icons()
+    print('Configured ios/ project for XMPlus.')
+
+
+if __name__ == '__main__':
+    main()

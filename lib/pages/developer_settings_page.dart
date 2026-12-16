@@ -232,12 +232,11 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
           final snapshot = await _log.snapshot(session.fileName);
           try {
             if (!_canContinueExport()) return;
-            if (!snapshot.canCopyToClipboard(android: Platform.isAndroid)) {
+            final mobile = Platform.isAndroid || Platform.isIOS;
+            if (!snapshot.canCopyToClipboard(android: mobile)) {
               throw StateError('日志过大，无法完整复制，请导出到文件');
             }
-            final text = await snapshot.readForClipboard(
-              android: Platform.isAndroid,
-            );
+            final text = await snapshot.readForClipboard(android: mobile);
             if (!_canContinueExport()) return;
             await Clipboard.setData(ClipboardData(text: text));
             if (_canContinueExport()) _message('日志已复制');
