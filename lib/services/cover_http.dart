@@ -16,14 +16,27 @@ Future<HttpClientRequest?> openCoverRequest(HttpClient client, Uri uri) async {
       .timeout(const Duration(seconds: 10));
   for (final address in addresses) {
     if (_nonPublic(address)) continue;
-    // Keep the lookup's original host for TLS, without resolving it again.
-    client.connectionFactory = (target, proxyHost, proxyPort) {
+    // Keep the lookup's original host for TLS SNI, without resolving it again.
+    client.connectionFactory = (target, proxyHost, proxyPort) async {
       AppLog.instance.trace(
         'lib/services/cover_http.dart::openCoverRequest.closure#1',
       );
-      return target.scheme == 'https'
-          ? SecureSocket.startConnect(address, target.port)
-          : Socket.startConnect(address, target.port);
+      final task = await Socket.startConnect(address, target.port);
+      if (target.scheme != 'https') return task;
+      return ConnectionTask.fromSocket<Socket>(
+        task.socket.then<Socket>((socket) async {
+          AppLog.instance.trace(
+            'lib/services/cover_http.dart::openCoverRequest.closure#1.closure#1',
+          );
+          try {
+            return await SecureSocket.secure(socket, host: target.host);
+          } catch (_) {
+            socket.destroy();
+            rethrow;
+          }
+        }),
+        task.cancel,
+      );
     };
     return client.getUrl(uri);
   }

@@ -158,6 +158,20 @@ class SystemMediaService extends BaseAudioHandler {
   int _publishedAt = -1000;
   int _commandRecoveryRevision = 0;
 
+  static Uri? _publicArtUri(Uri? uri) {
+    AppLog.instance.trace(
+      "lib/services/system_media_service.dart::SystemMediaService._publicArtUri",
+    );
+    if (uri == null ||
+        !const {'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        (uri.hasPort && uri.port != 80 && uri.port != 443)) {
+      return null;
+    }
+    return uri;
+  }
+
   static Duration _seconds(double seconds) {
     AppLog.instance.trace(
       "lib/services/system_media_service.dart::SystemMediaService._seconds",
@@ -304,19 +318,28 @@ class SystemMediaService extends BaseAudioHandler {
     final cached = active && track.albumId.isNotEmpty
         ? _albumCache[track.albumId]
         : null;
-    final metadataKey = (active ? track : null, cached, duration);
+    Track? observed;
+    if (active) {
+      for (final candidate in cached?.tracks ?? const <Track>[]) {
+        if (candidate.id == track.id) {
+          observed = candidate;
+          break;
+        }
+      }
+    }
+    final artUri = !active
+        ? null
+        : cached?.coverPath != null
+        ? Uri.file(cached!.coverPath!)
+        : _publicArtUri(
+            track.coverUrl ?? observed?.coverUrl ?? cached?.album.coverUrl,
+          );
+    final metadataKey = (active ? track : null, cached, duration, artUri);
     if (_metadataKey != metadataKey) {
       _metadataKey = metadataKey;
       if (!active) {
         mediaItem.add(null);
       } else {
-        Track? observed;
-        for (final candidate in cached?.tracks ?? const <Track>[]) {
-          if (candidate.id == track.id) {
-            observed = candidate;
-            break;
-          }
-        }
         final title = track.title.isNotEmpty
             ? track.title
             : observed?.title ?? '';
@@ -330,8 +353,8 @@ class SystemMediaService extends BaseAudioHandler {
             : observed?.album.isNotEmpty == true
             ? observed!.album
             : cached?.album.title ?? '';
-        // AlbumCache has already validated this local image. Never fetch artwork
-        // or private playback URLs here; null also clears the previous cover.
+        // Prefer validated AlbumCache artwork, falling back to a public cover
+        // URL so system controls keep artwork when playback starts before cache.
         mediaItem.add(
           MediaItem(
             id: track.id,
@@ -339,9 +362,7 @@ class SystemMediaService extends BaseAudioHandler {
             artist: artist,
             album: album,
             duration: duration,
-            artUri: cached?.coverPath == null
-                ? null
-                : Uri.file(cached!.coverPath!),
+            artUri: artUri,
           ),
         );
       }
