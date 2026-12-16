@@ -499,13 +499,6 @@ class _ReviewOverview extends StatelessWidget {
   const _ReviewOverview({required this.result});
   final AlbumReviewPage result;
 
-  Future<void> _refresh() {
-    AppLog.instance.trace(
-      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
-    );
-    return _load(_result?.page ?? 1);
-  }
-
   @override
   Widget build(BuildContext context) {
     AppLog.instance.trace(
@@ -861,13 +854,6 @@ class _ReviewRepliesState extends State<_ReviewReplies> {
     super.dispose();
   }
 
-  Future<void> _refresh() {
-    AppLog.instance.trace(
-      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
-    );
-    return _load(_result?.page ?? 1);
-  }
-
   @override
   Widget build(BuildContext context) {
     AppLog.instance.trace(
@@ -964,13 +950,6 @@ class _ReviewFailure extends StatelessWidget {
   const _ReviewFailure({required this.onRetry});
   final Future<void> Function() onRetry;
 
-  Future<void> _refresh() {
-    AppLog.instance.trace(
-      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
-    );
-    return _load(_result?.page ?? 1);
-  }
-
   @override
   Widget build(BuildContext context) {
     AppLog.instance.trace(
@@ -1043,13 +1022,6 @@ class _ReviewContentState extends State<_ReviewContent> {
     if (mounted)
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(const SnackBar(content: Text('已复制')));
-  }
-
-  Future<void> _refresh() {
-    AppLog.instance.trace(
-      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
-    );
-    return _load(_result?.page ?? 1);
   }
 
   @override
