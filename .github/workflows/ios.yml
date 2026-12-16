@@ -12,12 +12,12 @@ on:
         description: 'macOS runner label'
         required: false
         type: choice
-        default: 'macos-latest'
+        default: 'macos-15-intel'
         options:
+          - macos-15-intel
           - macos-latest
           - macos-26
           - macos-15
-          - macos-15-intel
 
 env:
   PUB_HOSTED_URL: https://pub.dev
@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   build-unsigned:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     env:
       SENTRY_DSN: ${{ vars.SENTRY_DSN }}
       SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
@@ -46,8 +46,8 @@ jobs:
           flutter-version: '3.47.9'
           channel: stable
           cache: true
-      - name: Disable Swift Package Manager for CocoaPods compatibility
-        run: flutter config --no-enable-swift-package-manager
+      - name: Enable Swift Package Manager for hybrid CocoaPods/SwiftPM plugins
+        run: flutter config --enable-swift-package-manager
       - name: Generate iOS scaffold
         run: |
           flutter create --platforms=ios --org teikengstudio --project-name xmly_flutter --no-pub .
