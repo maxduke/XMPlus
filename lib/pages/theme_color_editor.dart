@@ -302,9 +302,9 @@ class _ThemeColorEditorState extends State<ThemeColorEditor> {
           enableSuggestions: false,
           textCapitalization: TextCapitalization.characters,
           decoration: InputDecoration(
-            labelText: '色值（HEX）',
-            helperText: '支持 #RGB 或 #RRGGBB',
-            errorText: _validHex ? null : '请输入 3 位或 6 位十六进制色值',
+            labelText: '颜色代码',
+            helperText: '例如 #FF6600',
+            errorText: _validHex ? null : '请输入有效的颜色代码',
             errorMaxLines: 2,
             prefixIcon: Padding(
               padding: const EdgeInsets.all(14),
@@ -475,10 +475,13 @@ class _ColorPreview extends StatelessWidget {
       brightness: brightness,
     );
     final dark = brightness == Brightness.dark;
+    final oled = dark && oledBlack;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: dark && oledBlack ? Colors.black : scheme.surface,
-        border: Border.all(color: scheme.outlineVariant),
+        color: oled ? Colors.black : scheme.surface,
+        border: Border.all(
+          color: oled ? const Color(0xFF45413F) : scheme.outlineVariant,
+        ),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Padding(
@@ -490,7 +493,7 @@ class _ColorPreview extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                dark ? '深色效果' : '浅色效果',
+                dark ? (oled ? '深色效果（OLED）' : '深色效果') : '浅色效果',
                 style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 12),

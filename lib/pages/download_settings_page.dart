@@ -110,7 +110,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
             AppLog.instance.trace(
               "lib/pages/download_settings_page.dart::_DownloadSettingsPageState._readBatteryStatus.closure#1.closure#2",
             );
-            _error = '无法读取电池优化状态：$error';
+            _error = '无法读取电池优化状态';
           });
       }
     });
@@ -151,7 +151,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
             AppLog.instance.trace(
               "lib/pages/download_settings_page.dart::_DownloadSettingsPageState._requestBatteryExemption.closure#1.closure#2",
             );
-            _error = '无法打开系统电池优化申请：$error';
+            _error = '无法打开系统设置';
           });
       } finally {
         if (mounted)
@@ -405,7 +405,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
         ]);
         if (mounted)
           ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('已清除所有 URL 缓存')));
+              .showSnackBar(const SnackBar(content: Text('已清除播放缓存')));
       } catch (error, stack) {
         if (!AppLog.instance.errorWasRecorded(error)) {
           AppLog.instance.write(
@@ -422,7 +422,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
             AppLog.instance.trace(
               "lib/pages/download_settings_page.dart::_DownloadSettingsPageState._clearUrlCache.closure#1.closure#2",
             );
-            _error = 'URL 缓存清除失败：$error';
+            _error = '清除播放缓存失败，请重试';
           });
       } finally {
         if (mounted)
@@ -511,7 +511,6 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
           ),
           children: [
             AdaptiveText('下载', style: Theme.of(context).textTheme.titleLarge),
-            const Text('有效输入会自动保存。'),
             const SizedBox(height: 16),
             if (_saving) const LinearProgressIndicator(),
             if (_error != null)
@@ -552,7 +551,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
               padding: EdgeInsets.symmetric(vertical: 8),
               child: Text('限流后至少等待 5 分钟；0 表示不自动重试。'),
             ),
-            _number('minimumFreeMiB', '最低剩余空间（MiB）', 512, 512, 1048576),
+            _number('minimumFreeMiB', '最低剩余空间（MB）', 512, 512, 1048576),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               initialValue: _settings['quality'] as String? ?? 'auto',
@@ -670,7 +669,7 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
               child: OutlinedButton.icon(
                 onPressed: _clearingUrlCache ? null : _clearUrlCache,
                 icon: const AppIcon(Icons.delete_outline),
-                label: Text(_clearingUrlCache ? '正在清除…' : '清除所有 URL 缓存'),
+                label: Text(_clearingUrlCache ? '正在清除…' : '清除播放缓存'),
               ),
             ),
             if (Platform.isAndroid) ...[
@@ -683,8 +682,8 @@ class _DownloadSettingsPageState extends State<DownloadSettingsPage>
                   _batteryExempt == null
                       ? '正在读取系统状态…'
                       : _batteryExempt!
-                      ? '已忽略电池优化。下载仍受系统后台启动限制和 Android 15+ 下载服务时限约束。'
-                      : '尚未忽略电池优化。下载时使用进度通知；系统仍可能限制后台运行。',
+                      ? '已关闭电池优化（长时间后台下载仍可能受系统限制）'
+                      : '未关闭电池优化，后台下载可能被系统暂停',
                 ),
                 isThreeLine: true,
               ),

@@ -419,12 +419,13 @@ class _AlbumSearchPageState extends State<AlbumSearchPage> {
     AppLog.instance.trace(
       "lib/pages/album_search_page.dart::_AlbumSearchPageState._metric",
     );
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        AppIcon(icon, size: 13, color: Colors.grey),
+        AppIcon(icon, size: 13, color: muted),
         const SizedBox(width: 3),
-        Text(value, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        Text(value, style: TextStyle(fontSize: 12, color: muted)),
       ],
     );
   }
@@ -504,9 +505,11 @@ class _AlbumSearchPageState extends State<AlbumSearchPage> {
                                 date,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
-                                  color: Colors.grey,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
                                 ),
                               ),
                             ),
@@ -570,7 +573,7 @@ class _AlbumSearchPageState extends State<AlbumSearchPage> {
                                 ),
                                 PopupMenuItem(
                                   value: 'next',
-                                  child: Text('下一首播放'),
+                                  child: Text('下一集播放'),
                                 ),
                                 PopupMenuItem(
                                   value: 'queue',

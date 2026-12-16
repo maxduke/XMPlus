@@ -278,6 +278,13 @@ class _AlbumReviewsPageState extends State<AlbumReviewsPage> {
     super.dispose();
   }
 
+  Future<void> _refresh() {
+    AppLog.instance.trace(
+      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
+    );
+    return _load(_result?.page ?? 1);
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLog.instance.trace(
@@ -319,9 +326,13 @@ class _AlbumReviewsPageState extends State<AlbumReviewsPage> {
                   'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState.build.closure#2',
                 );
                 final padding = constraints.maxWidth < 600 ? 12.0 : 24.0;
-                return CustomScrollView(
-                  controller: _scroll,
-                  slivers: [
+                final colors = Theme.of(context).colorScheme;
+                return RefreshIndicator(
+                  onRefresh: _refresh,
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
                     SliverToBoxAdapter(
                       child: SizedBox(
                         height: 4,
@@ -370,12 +381,14 @@ class _AlbumReviewsPageState extends State<AlbumReviewsPage> {
                                                 unawaited(_load(1));
                                               },
                                         style: TextButton.styleFrom(
-                                          foregroundColor: Theme.of(context)
-                                              .colorScheme
-                                              .onSurfaceVariant,
-                                          disabledForegroundColor: Theme.of(
-                                            context,
-                                          ).colorScheme.onSurface,
+                                          foregroundColor: _newest == newest
+                                              ? colors.primary
+                                              : colors.onSurfaceVariant,
+                                          disabledForegroundColor:
+                                              _newest == newest
+                                              ? colors.primary
+                                              : colors.onSurfaceVariant
+                                                    .withValues(alpha: .5),
                                           textStyle: TextStyle(
                                             fontWeight: _newest == newest
                                                 ? FontWeight.w600
@@ -471,6 +484,7 @@ class _AlbumReviewsPageState extends State<AlbumReviewsPage> {
                       ),
                     const SliverToBoxAdapter(child: SizedBox(height: 24)),
                   ],
+                  ),
                 );
               },
             ),
@@ -484,6 +498,13 @@ class _AlbumReviewsPageState extends State<AlbumReviewsPage> {
 class _ReviewOverview extends StatelessWidget {
   const _ReviewOverview({required this.result});
   final AlbumReviewPage result;
+
+  Future<void> _refresh() {
+    AppLog.instance.trace(
+      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
+    );
+    return _load(_result?.page ?? 1);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -840,6 +861,13 @@ class _ReviewRepliesState extends State<_ReviewReplies> {
     super.dispose();
   }
 
+  Future<void> _refresh() {
+    AppLog.instance.trace(
+      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
+    );
+    return _load(_result?.page ?? 1);
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLog.instance.trace(
@@ -936,6 +964,13 @@ class _ReviewFailure extends StatelessWidget {
   const _ReviewFailure({required this.onRetry});
   final Future<void> Function() onRetry;
 
+  Future<void> _refresh() {
+    AppLog.instance.trace(
+      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
+    );
+    return _load(_result?.page ?? 1);
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLog.instance.trace(
@@ -1008,6 +1043,13 @@ class _ReviewContentState extends State<_ReviewContent> {
     if (mounted)
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(const SnackBar(content: Text('已复制')));
+  }
+
+  Future<void> _refresh() {
+    AppLog.instance.trace(
+      'lib/pages/album_reviews_page.dart::_AlbumReviewsPageState._refresh',
+    );
+    return _load(_result?.page ?? 1);
   }
 
   @override

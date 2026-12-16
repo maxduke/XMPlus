@@ -983,8 +983,8 @@ class _ListeningPageState extends State<ListeningPage>
         children: [
           Text(
             complete
-                ? '已搜索全部 ${_favorites.length} 条收藏，匹配 $matches 条'
-                : '${_favoriteSearchPaused || _errors[3] != null ? '搜索已暂停' : '正在搜索'}：已检索 ${_favorites.length} 条收藏，匹配 $matches 条，尚未检索完整列表',
+                ? '已搜全部 ${_favorites.length} 条，找到 $matches 条'
+                : '已搜 ${_favorites.length} 条，找到 $matches 条',
           ),
           if (!complete)
             TextButton(
@@ -1574,6 +1574,27 @@ class _ListeningPageState extends State<ListeningPage>
     );
   }
 
+  Future<void> _refreshUpdates() {
+    AppLog.instance.trace(
+      "lib/pages/listening_page.dart::_ListeningPageState._refreshUpdates",
+    );
+    return _loadUpdates(reset: true);
+  }
+
+  Future<void> _refreshSubscriptions() {
+    AppLog.instance.trace(
+      "lib/pages/listening_page.dart::_ListeningPageState._refreshSubscriptions",
+    );
+    return _loadSubscriptions(reset: true);
+  }
+
+  Future<void> _refreshFavorites() {
+    AppLog.instance.trace(
+      "lib/pages/listening_page.dart::_ListeningPageState._refreshFavorites",
+    );
+    return _loadFavorites(reset: true);
+  }
+
   Widget _dated<T>(
     List<T> items,
     int Function(T) timestamp,
@@ -1581,6 +1602,7 @@ class _ListeningPageState extends State<ListeningPage>
     Widget? footer,
     List<Widget> headers = const [],
     String emptyMessage = '暂无记录',
+    Future<void> Function()? onRefresh,
   }) {
     AppLog.instance.trace(
       "lib/pages/listening_page.dart::_ListeningPageState._dated",
@@ -1596,8 +1618,11 @@ class _ListeningPageState extends State<ListeningPage>
       }
       rows.add(item as Object);
     }
-    return AppScrollbar(
+    final view = AppScrollbar(
       child: CustomScrollView(
+        physics: onRefresh == null
+            ? null
+            : const AlwaysScrollableScrollPhysics(),
         slivers: [
           for (final header in headers) SliverToBoxAdapter(child: header),
           if (items.isEmpty && footer == null)
@@ -1631,6 +1656,9 @@ class _ListeningPageState extends State<ListeningPage>
         ],
       ),
     );
+    return onRefresh == null
+        ? view
+        : RefreshIndicator(onRefresh: onRefresh, child: view);
   }
 
   Widget _subscriptionStrip() {
@@ -1773,6 +1801,7 @@ class _ListeningPageState extends State<ListeningPage>
       ],
       emptyMessage: _signedIn ? '暂无更新' : '登录后查看订阅更新',
       footer: _moreUpdates ? _moreButton(0, '加载更多更新', _loadUpdates) : null,
+      onRefresh: _refreshUpdates,
     );
   }
 
@@ -1833,6 +1862,11 @@ class _ListeningPageState extends State<ListeningPage>
           ),
           leading: MediaQuery.sizeOf(context).width < 320
               ? null
+              : row.unreadCount > 0
+              ? Badge(
+                  label: Text('${row.unreadCount}'),
+                  child: CoverImage(uri: row.album.coverUrl, size: 48),
+                )
               : CoverImage(uri: row.album.coverUrl, size: 48),
           title: _itemTitle(row.album.title),
           subtitle: Column(
@@ -1849,12 +1883,7 @@ class _ListeningPageState extends State<ListeningPage>
           trailing: PopupMenuButton<String>(
             tooltip: '更多',
             enabled: !_acting,
-            icon: row.unreadCount > 0
-                ? Badge(
-                    label: Text('${row.unreadCount}'),
-                    child: const AppIcon(Icons.more_vert),
-                  )
-                : const AppIcon(Icons.more_vert),
+            icon: const AppIcon(Icons.more_vert),
             onSelected: (value) async {
               AppLog.instance.trace(
                 "lib/pages/listening_page.dart::_ListeningPageState._subscriptionsTab.closure#3.closure#1",
@@ -1928,6 +1957,7 @@ class _ListeningPageState extends State<ListeningPage>
       footer: _moreSubscriptions
           ? _moreButton(1, '加载更多订阅', _loadSubscriptions)
           : null,
+      onRefresh: _refreshSubscriptions,
     );
   }
 
@@ -1993,6 +2023,7 @@ class _ListeningPageState extends State<ListeningPage>
           : _query.isEmpty
           ? '暂无云历史记录'
           : '没有匹配的历史记录',
+      onRefresh: _loadHistory,
     );
   }
 
@@ -2002,9 +2033,12 @@ class _ListeningPageState extends State<ListeningPage>
     );
 
     final items = _favorites.where(_matches).toList();
-    return AppScrollbar(
-      child: ListView.builder(
-        itemCount: items.length + 2 + (_moreFavorites ? 1 : 0),
+    return RefreshIndicator(
+      onRefresh: _refreshFavorites,
+      child: AppScrollbar(
+        child: ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          itemCount: items.length + 2 + (_moreFavorites ? 1 : 0),
         itemBuilder: (_, index) {
           AppLog.instance.trace(
             "lib/pages/listening_page.dart::_ListeningPageState._favoritesTab.closure#1",
@@ -2080,6 +2114,7 @@ class _ListeningPageState extends State<ListeningPage>
             },
           );
         },
+      ),
       ),
     );
   }

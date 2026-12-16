@@ -235,7 +235,7 @@ class _BackupPageState extends State<BackupPage> {
       final length = await file.length();
       if (!_operationActive) return;
       if (length != null && length > ConfigArchive.maxBytes) {
-        throw const ConfigArchiveException('备份超过 64 MiB');
+        throw const ConfigArchiveException('备份超过 64 MB');
       }
       // A bounded stream also handles providers which do not report file length.
       final bytes = BytesBuilder(copy: false);
@@ -245,7 +245,7 @@ class _BackupPageState extends State<BackupPage> {
           if (!_operationActive) return;
           final chunk = stream.current;
           if (bytes.length + chunk.length > ConfigArchive.maxBytes) {
-            throw const ConfigArchiveException('备份超过 64 MiB');
+            throw const ConfigArchiveException('备份超过 64 MB');
           }
           bytes.add(chunk);
         }

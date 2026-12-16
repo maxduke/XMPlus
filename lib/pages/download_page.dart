@@ -3219,12 +3219,10 @@ class _DownloadPageState extends State<DownloadPage> {
           ),
         const SizedBox(height: 8),
         AdaptiveText(
-          '${_bytes(task.receivedBytes)} / ${total == null ? "未知" : _bytes(total)} · ${_bytes(task.bytesPerSecond.round())}/s${remaining == null ? "" : " · 剩余 ${remaining}s"}',
+          '${_bytes(task.receivedBytes)} / ${total == null ? "未知" : _bytes(total)} · ${_bytes(task.bytesPerSecond.round())}/s${remaining == null ? "" : " · 剩余 ${_formatEta(remaining)}"}',
         ),
         if (task.retryAt != null)
-          AdaptiveText(
-            '下次重试 ${task.retryAt!.toLocal().toString().split(".").first}',
-          ),
+          AdaptiveText('下次重试 ${_formatClock(task.retryAt!)}'),
         if (task.actualQuality != null)
           AdaptiveText('实际音质：${task.actualQuality}'),
         if (task.warning != null)
@@ -3358,13 +3356,34 @@ class _DownloadPageState extends State<DownloadPage> {
   }
 }
 
+String _formatEta(int seconds) {
+  AppLog.instance.trace("lib/pages/download_page.dart::_formatEta");
+  if (seconds < 60) return '$seconds秒';
+  if (seconds < 3600) {
+    final m = seconds ~/ 60;
+    final s = seconds % 60;
+    return s == 0 ? '$m分' : '$m分$s秒';
+  }
+  final h = seconds ~/ 3600;
+  final m = (seconds % 3600) ~/ 60;
+  return m == 0 ? '$h小时' : '$h小时$m分';
+}
+
+String _formatClock(DateTime time) {
+  AppLog.instance.trace("lib/pages/download_page.dart::_formatClock");
+  final local = time.toLocal();
+  final hh = local.hour.toString().padLeft(2, '0');
+  final mm = local.minute.toString().padLeft(2, '0');
+  return '$hh:$mm';
+}
+
 String _bytes(int value) {
   AppLog.instance.trace("lib/pages/download_page.dart::_bytes");
   return value < 1024
       ? '${value}B'
       : value < 1024 * 1024
-      ? '${(value / 1024).toStringAsFixed(1)}KiB'
-      : '${(value / (1024 * 1024)).toStringAsFixed(1)}MiB';
+      ? '${(value / 1024).toStringAsFixed(1)}KB'
+      : '${(value / (1024 * 1024)).toStringAsFixed(1)}MB';
 }
 
 String _state(DownloadState state) {

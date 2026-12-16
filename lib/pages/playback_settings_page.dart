@@ -179,6 +179,7 @@ Future<void> showQuickPlaybackSettings(
   await showLocalPanel<void>(
     context: context,
     title: skipOnly ? '跳过片头片尾' : '播放选项',
+    enableDrag: false,
     builder: (context) {
       AppLog.instance.trace(
         "lib/pages/playback_settings_page.dart::showQuickPlaybackSettings.closure#1",
@@ -1680,6 +1681,7 @@ Future<void> showSleepTimerDialog(
     context: context,
     title: startTimer ? '定时关闭' : '定时关闭偏好',
     height: 600,
+    enableDrag: false,
     builder: (_) {
       AppLog.instance.trace(
         "lib/pages/playback_settings_page.dart::showSleepTimerDialog.closure#1",

@@ -115,7 +115,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
             AppLog.instance.trace(
               "lib/pages/developer_settings_page.dart::_DeveloperSettingsPageState._refresh.closure#1.closure#3",
             );
-            _error = '无法读取日志会话：$error';
+            _error = '读取日志失败';
           });
       } finally {
         if (mounted)
@@ -187,7 +187,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
             AppLog.instance.trace(
               "lib/pages/developer_settings_page.dart::_DeveloperSettingsPageState._save.closure#1.closure#3",
             );
-            _error = '设置保存失败，原设置已保留：$error';
+            _error = '保存失败，原设置已保留';
           });
         }
       } finally {
@@ -281,7 +281,7 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
 
             _error = error is StateError
                 ? '${error.message}'
-                : '${clipboard ? '复制' : '导出'}日志失败：$error';
+                : '${clipboard ? '复制' : '导出'}日志失败，请重试';
           });
         }
       } finally {
@@ -311,8 +311,8 @@ class _DeveloperSettingsPageState extends State<DeveloperSettingsPage> {
     );
 
     if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KiB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   static String _sessionLabel(LogSession session) {
