@@ -143,3 +143,29 @@ jobs:
             gh release create "$RELEASE_TAG" release/*.ipa release/SHA256SUMS-IOS \
               --verify-tag --title "$RELEASE_TAG" --notes-file release/RELEASE-NOTES.md "${release_flags[@]}"
           fi
+      - name: Update AltStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 tool/ios/generate_altstore_source.py --repo "$GH_REPO" --output release/apps.json
+          if ! gh api "repos/$GH_REPO/git/ref/heads/altstore" >/dev/null 2>&1; then
+            blob_sha=$(base64 -w0 release/apps.json | gh api --method POST "repos/$GH_REPO/git/blobs" -f encoding=base64 -F content=@- --jq '.sha')
+            tree_sha=$(jq -n --arg sha "$blob_sha" '{tree:[{path:"apps.json",mode:"100644",type:"blob",sha:$sha}]}' | gh api --method POST "repos/$GH_REPO/git/trees" --input - --jq '.sha')
+            commit_sha=$(jq -n --arg msg "Initialize AltStore source for $RELEASE_TAG" --arg tree "$tree_sha" '{message:$msg,tree:$tree}' | gh api --method POST "repos/$GH_REPO/git/commits" --input - --jq '.sha')
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref=refs/heads/altstore -f "sha=$commit_sha" >/dev/null
+            exit 0
+          fi
+          existing_sha=$(gh api "repos/$GH_REPO/contents/apps.json?ref=altstore" --jq '.sha' 2>/dev/null || true)
+          if [[ -n "$existing_sha" && "$existing_sha" == "$(git hash-object release/apps.json)" ]]; then
+            exit 0
+          fi
+          update=()
+          if [[ -n "$existing_sha" ]]; then
+            update=(-f "sha=$existing_sha")
+          fi
+          base64 -w0 release/apps.json | gh api --method PUT "repos/$GH_REPO/contents/apps.json" --silent \
+            -f branch=altstore -f "message=Update AltStore source for $RELEASE_TAG" \
+            -F content=@- "${update[@]}"
