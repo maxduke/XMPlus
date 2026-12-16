@@ -1123,7 +1123,7 @@ class MediaProcessor {
     return sink.value!.toString();
   }
 
-  static Future<String> _iosExtension(String sourcePath, Track track) async {
+  static Future<String> _iosExtension(String sourcePath) async {
     AppLog.instance.trace(
       "lib/services/media_processor.dart::MediaProcessor._iosExtension",
     );
@@ -1175,21 +1175,6 @@ class MediaProcessor {
         bytes[3] == 0x46) {
       return 'wav';
     }
-    final urlExt = p
-        .extension(track.audioUrl?.path ?? '')
-        .toLowerCase()
-        .replaceFirst('.', '');
-    if (const {
-      'mp3',
-      'm4a',
-      'm4b',
-      'aac',
-      'flac',
-      'ogg',
-      'wav',
-    }.contains(urlExt)) {
-      return urlExt;
-    }
     return 'm4a';
   }
 
@@ -1218,7 +1203,7 @@ class MediaProcessor {
       minimumFreeMiB: minimum,
       reserveBytes: sourceSize * 2,
     );
-    final extension = await _iosExtension(source, task.track);
+    final extension = await _iosExtension(source);
     final total =
         xmlyPositive(task.track.raw['totalCount']) ??
         xmlyPositive(task.track.raw['total']);
