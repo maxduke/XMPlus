@@ -23,7 +23,7 @@ Future<HttpClientRequest?> openCoverRequest(HttpClient client, Uri uri) async {
       );
       final task = await Socket.startConnect(address, target.port);
       if (target.scheme != 'https') return task;
-      return ConnectionTask<Socket>.fromSocket(
+      return ConnectionTask.fromSocket<Socket>(
         task.socket.then<Socket>((socket) async {
           AppLog.instance.trace(
             'lib/services/cover_http.dart::openCoverRequest.closure#1.closure#1',
