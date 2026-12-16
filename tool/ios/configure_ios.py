@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Configure the generated Flutter iOS scaffold for XMPlus CI builds."""
 import json
+import os
 import plistlib
 import re
 import shutil
@@ -54,7 +55,29 @@ def patch_app_delegate() -> None:
     app_delegate.write_text(source, encoding='utf-8')
 
 
-def patch_pbxproj() -> None:
+def detect_min_ios_target() -> str:
+    min_ver = (15, 0)
+    candidates = []
+    flutter_root = os.environ.get('FLUTTER_ROOT')
+    if flutter_root:
+        candidates.append(
+            Path(flutter_root) / 'bin/cache/artifacts/engine/ios/Flutter.podspec'
+        )
+    candidates.append(IOS_DIR / 'Flutter' / 'Flutter.podspec')
+    for podspec in candidates:
+        if not podspec.is_file():
+            continue
+        m = re.search(r"platform\s*=\s*:ios\s*,\s*['\"]([0-9]+(?:\.[0-9]+)*)['\"]", podspec.read_text(encoding='utf-8'))
+        if m:
+            parts = tuple(int(x) for x in m.group(1).split('.')[:2])
+            if len(parts) == 1:
+                parts = (parts[0], 0)
+            if parts > min_ver:
+                min_ver = parts
+    return f'{min_ver[0]}.{min_ver[1]}'
+
+
+def patch_pbxproj(deployment_target: str) -> None:
     pbxproj = IOS_DIR / 'Runner.xcodeproj' / 'project.pbxproj'
     if not pbxproj.is_file():
         raise SystemExit(f'Missing {pbxproj}')
@@ -72,7 +95,7 @@ def patch_pbxproj() -> None:
     )
     text = re.sub(
         r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[0-9.]+;',
-        'IPHONEOS_DEPLOYMENT_TARGET = 14.0;',
+        f'IPHONEOS_DEPLOYMENT_TARGET = {deployment_target};',
         text,
     )
     pbxproj.write_text(text, encoding='utf-8')
@@ -109,30 +132,30 @@ def patch_info_plist() -> None:
         plistlib.dump(data, f, sort_keys=False)
 
 
-def write_podfile() -> None:
+def write_podfile(deployment_target: str) -> None:
     podfile = IOS_DIR / 'Podfile'
     podfile.write_text(
-        """platform :ios, '14.0'
+        f"""platform :ios, '{deployment_target}'
 
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 
-project 'Runner', {
+project 'Runner', {{
   'Debug' => :debug,
   'Profile' => :release,
   'Release' => :release,
-}
+}}
 
 def flutter_root
   generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
   unless File.exist?(generated_xcode_build_settings_path)
-    raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
+    raise "#{{generated_xcode_build_settings_path}} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
   end
 
   File.foreach(generated_xcode_build_settings_path) do |line|
     matches = line.match(/FLUTTER_ROOT\\=(.*)/)
     return matches[1].strip if matches
   end
-  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Generated.xcconfig, then run flutter pub get"
+  raise "FLUTTER_ROOT not found in #{{generated_xcode_build_settings_path}}. Try deleting Generated.xcconfig, then run flutter pub get"
 end
 
 require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
@@ -152,7 +175,7 @@ post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
-      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '14.0'
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '{deployment_target}'
     end
   end
 end
@@ -192,12 +215,13 @@ def generate_app_icons() -> None:
 def main() -> None:
     if not IOS_DIR.is_dir():
         raise SystemExit(f'Missing generated {IOS_DIR} directory')
+    deployment_target = detect_min_ios_target()
     patch_app_delegate()
-    patch_pbxproj()
+    patch_pbxproj(deployment_target)
     patch_info_plist()
-    write_podfile()
+    write_podfile(deployment_target)
     generate_app_icons()
-    print('Configured ios/ project for XMPlus.')
+    print(f'Configured ios/ project for XMPlus (iOS {deployment_target}).')
 
 
 if __name__ == '__main__':
