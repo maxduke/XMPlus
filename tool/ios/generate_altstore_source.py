@@ -67,9 +67,12 @@ def build_source(
     versions: list[dict] = []
     for timestamp, release, asset in candidates[:max_versions]:
         tag = str(release.get('tag_name', '')).strip()
-        version = tag.removeprefix('v')
+        ios_match = re.fullmatch(r'ios-v(\d+\.\d+\.\d+)-(\d+)', tag)
+        version = ios_match.group(1) if ios_match else tag.removeprefix('v')
         if not version:
             continue
+        asset_name = str(asset.get('name', ''))
+        build_match = re.search(r'-b(\d+)-', asset_name)
         entry: dict = {
             'version': version,
             'date': timestamp,
@@ -78,6 +81,8 @@ def build_source(
             'size': int(asset['size']),
             'minOSVersion': min_os,
         }
+        if build_match:
+            entry['buildVersion'] = build_match.group(1)
         digest = str(asset.get('digest') or '')
         if digest.startswith('sha256:'):
             entry['sha256'] = digest.removeprefix('sha256:')

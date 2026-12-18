@@ -3,7 +3,7 @@ name: Build iOS
 on:
   push:
     branches: [main, dev]
-    tags: ['v*']
+    tags: ['ios-v*', 'v*']
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
@@ -35,6 +35,9 @@ jobs:
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      release_title: ${{ steps.version.outputs.release_title }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     env:
       SENTRY_DSN: ${{ vars.SENTRY_DSN }}
       SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT || 'production' }}
@@ -66,7 +69,7 @@ jobs:
           rm -rf test
       - name: Set build version
         id: version
-        run: python3 tool/release_version.py
+        run: python3 tool/ios/ios_release_meta.py
       - name: Configure iOS project
         run: python3 tool/ios/configure_ios.py
       - name: Resolve locked dependencies
@@ -88,19 +91,21 @@ jobs:
       - name: Package unsigned IPA
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_BUILD: ${{ steps.version.outputs.build }}
         run: |
           set -euo pipefail
           test -d build/ios/iphoneos/Runner.app
           mkdir -p build/ios/ipa-unsigned/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios/ipa-unsigned/Payload/
-          (cd build/ios/ipa-unsigned && zip -qry "../XMPlus-${APP_VERSION}-ios-arm64-unsigned.ipa" Payload)
-          test -s "build/ios/XMPlus-${APP_VERSION}-ios-arm64-unsigned.ipa"
-          (cd build/ios && shasum -a 256 "XMPlus-${APP_VERSION}-ios-arm64-unsigned.ipa" > SHA256SUMS-IOS)
-          ls -lh "build/ios/XMPlus-${APP_VERSION}-ios-arm64-unsigned.ipa"
+          ipa_name="XMPlus-${APP_VERSION}-b${APP_BUILD}-ios-arm64-unsigned.ipa"
+          (cd build/ios/ipa-unsigned && zip -qry "../${ipa_name}" Payload)
+          test -s "build/ios/${ipa_name}"
+          (cd build/ios && shasum -a 256 "${ipa_name}" > SHA256SUMS-IOS)
+          ls -lh "build/ios/${ipa_name}"
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v6
         with:
-          name: XMPlus-${{ steps.version.outputs.version }}-ios-unsigned
+          name: XMPlus-${{ steps.version.outputs.version }}-b${{ steps.version.outputs.build }}-ios-unsigned
           path: |
             build/ios/XMPlus-*-ios-arm64-unsigned.ipa
             build/ios/SHA256SUMS-IOS
@@ -108,7 +113,7 @@ jobs:
           retention-days: 14
 
   publish-ios:
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (startsWith(github.ref, 'refs/tags/ios-v') || startsWith(github.ref, 'refs/tags/v'))
     needs: [build-unsigned]
     runs-on: ubuntu-24.04
     concurrency:
@@ -122,26 +127,35 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: XMPlus-${{ needs.build-unsigned.outputs.version }}-ios-unsigned
+          name: XMPlus-${{ needs.build-unsigned.outputs.version }}-b${{ needs.build-unsigned.outputs.build }}-ios-unsigned
           path: release
       - name: Publish iOS release files
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
+          APP_VERSION: ${{ needs.build-unsigned.outputs.version }}
+          RELEASE_TITLE: ${{ needs.build-unsigned.outputs.release_title }}
+          IS_PRERELEASE: ${{ needs.build-unsigned.outputs.prerelease }}
         run: |
           set -euo pipefail
           (cd release && sha256sum --check SHA256SUMS-IOS)
-          python3 tool/release_notes.py "$RELEASE_TAG" --output release/RELEASE-NOTES.md
+          if [[ "$RELEASE_TAG" == ios-v* ]]; then
+            notes_tag="v${APP_VERSION}"
+          else
+            notes_tag="$RELEASE_TAG"
+          fi
+          python3 tool/release_notes.py "$notes_tag" --output release/RELEASE-NOTES.md
           release_flags=()
-          if [[ "$RELEASE_TAG" == *"-"* ]]; then
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
             release_flags+=(--prerelease --latest=false)
           fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" release/*.ipa release/SHA256SUMS-IOS --clobber
+            gh release edit "$RELEASE_TAG" --title "$RELEASE_TITLE" --notes-file release/RELEASE-NOTES.md "${release_flags[@]}"
           else
             gh release create "$RELEASE_TAG" release/*.ipa release/SHA256SUMS-IOS \
-              --verify-tag --title "$RELEASE_TAG" --notes-file release/RELEASE-NOTES.md "${release_flags[@]}"
+              --verify-tag --title "$RELEASE_TITLE" --notes-file release/RELEASE-NOTES.md "${release_flags[@]}"
           fi
       - name: Update AltStore source
         env:
