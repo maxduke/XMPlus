@@ -849,7 +849,7 @@ class _ListeningPageState extends State<ListeningPage>
                   throw const XmlyException('favorite_limit', '已加载 5000 条收藏');
                 }
                 source.favorites = [if (!reset) ...source.favorites, ...added];
-                source.pages[3] = page;
+                source.pages[3] = result.page;
                 source.more[3] = result.hasMore;
             }
           },

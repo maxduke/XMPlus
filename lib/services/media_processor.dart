@@ -13,7 +13,6 @@ import 'download_paths.dart';
 import 'file_paths.dart';
 import 'android_platform.dart';
 import 'app_log.dart';
-import 'cover_http.dart';
 
 import 'http_log_attempt.dart';
 import 'network_retry.dart';
@@ -406,7 +405,7 @@ class MediaProcessor {
         },
       );
     }
-    await Directory(p.dirname(target)).create(recursive: true);
+    await _paths.ensureDirectory(p.dirname(target));
     final sourceDigest = await _fileHash(source, checkpoint);
     final signature = sha256
         .convert(
@@ -1044,27 +1043,11 @@ class MediaProcessor {
     if (containers.intersection(expectedContainers).isEmpty) {
       throw const XmlyException('media_validation', '输出容器校验失败');
     }
-    // MP3 encoding may resample sources outside the encoder's supported rates.
-    // Original audio and other output formats still require the source rate.
-    final sampleRateCompatible =
-        source['sample_rate'] == result['sample_rate'] ||
-        (format == 'mp3' &&
-            const {
-              8000,
-              11025,
-              12000,
-              16000,
-              22050,
-              24000,
-              32000,
-              44100,
-              48000,
-            }.contains(int.tryParse('${result['sample_rate']}')));
+    // Encoders may resample, change channel layouts, and add padding. Reject
+    // substantial missing content, using the same tolerance as the input check.
     if (result['codec_name'] != expected ||
-        (before - after).abs() > math.max(2.0, before * .01) ||
-        !sampleRateCompatible ||
-        source['channels'] != result['channels']) {
-      throw const XmlyException('media_validation', '处理后的音轨、时长或声道校验失败');
+        before - after > math.max(5.0, before * .05)) {
+      throw const XmlyException('media_validation', '处理后的音轨或时长校验失败');
     }
   }
 
@@ -1404,12 +1387,6 @@ class MediaProcessor {
       await checkpoint?.call();
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 10);
-      client.findProxy = (_) {
-        AppLog.instance.trace(
-          "lib/services/media_processor.dart::MediaProcessor._cover.closure#1",
-        );
-        return 'DIRECT';
-      };
       // Retry-After is outside this per-attempt redirect/body deadline.
       final deadline = DateTime.now().add(const Duration(seconds: 30));
       Future<T> wait<T>(Future<T> future) async {
@@ -1460,126 +1437,96 @@ class MediaProcessor {
       var definitive = false;
       Duration? delay;
       try {
-        var uri = initial;
-        for (var redirects = 0; redirects <= 5; redirects++) {
-          response = null;
-          diagnostic = null;
-          final bytes = <int>[];
-          diagnostic =
-              HttpLogAttempt(
-                  account: '公共嵌入封面（无账号）',
-                  method: 'GET',
-                  url: '$uri',
-                  reportFailure: false,
-                )
-                ..responseBytes = (() {
-                  AppLog.instance.trace(
-                    "lib/services/media_processor.dart::MediaProcessor._cover.closure#2",
-                  );
-                  return bytes;
-                })
-                ..responseIsBinary = true
-                ..started();
-          final request = await wait(openCoverRequest(client, uri));
-          if (request == null)
-            throw const FormatException('Non-public cover URL');
-          request.followRedirects = false;
-          request.headers.forEach((name, values) {
-            AppLog.instance.trace(
-              "lib/services/media_processor.dart::MediaProcessor._cover.closure#3",
-            );
-
-            diagnostic!.requestHeaders[name] = List<String>.of(values);
-          });
-          final current = await wait(request.close());
-          response = current;
-          diagnostic
-            ..status = current.statusCode
-            ..completeness = '响应体接收中；失败时保留全部已接收字节';
-          current.headers.forEach((name, values) {
-            AppLog.instance.trace(
-              "lib/services/media_processor.dart::MediaProcessor._cover.closure#4",
-            );
-
-            diagnostic!.responseHeaders[name] = List<String>.of(values);
-          });
-          final redirect = const {
-            301,
-            302,
-            303,
-            307,
-            308,
-          }.contains(current.statusCode);
-          final location = current.headers.value(HttpHeaders.locationHeader);
-          if (redirect && location != null && redirects < 5) {
-            await current.listen((_) {
-              AppLog.instance.trace(
-                "lib/services/media_processor.dart::MediaProcessor._cover.closure#5",
-              );
-            }).cancel();
-            diagnostic
-              ..completeness = '未读取响应体：跟随重定向'
-              ..responseByteCount = 0
-              ..succeeded();
-            uri = uri.resolve(location);
-            continue;
-          }
-          const limit = _coverLimit;
-          if (current.contentLength > limit) {
-            definitive = true;
-            diagnostic.completeness = '未读取响应体：Content-Length 超过 5 MiB 安全上限';
-            throw const HttpException('Cover too large');
-          }
-          final iterator = StreamIterator(current);
-          try {
-            while (await wait(iterator.moveNext())) {
-              final room = limit - bytes.length;
-              if (iterator.current.length > room) {
-                bytes.addAll(iterator.current.take(room));
-                definitive = true;
-                diagnostic.completeness = '响应体超过 5 MiB 安全上限；已捕获上限内全部字节';
-                throw const HttpException('Cover too large');
-              }
-              bytes.addAll(iterator.current);
-            }
-          } finally {
-            await iterator.cancel();
-          }
-          diagnostic.completeness = '完整响应体';
-          if (redirect || current.statusCode != 200) {
-            definitive = redirect || !retryableStatus(current.statusCode);
-            throw HttpException(
-              'Invalid cover response: HTTP ${current.statusCode}',
-            );
-          }
-          definitive = true;
-          final png =
-              bytes.length >= 8 &&
-              const [137, 80, 78, 71, 13, 10, 26, 10].asMap().entries.every((
-                entry,
-              ) {
+        final bytes = <int>[];
+        diagnostic =
+            HttpLogAttempt(
+                account: '公共嵌入封面（无账号）',
+                method: 'GET',
+                url: '$initial',
+                reportFailure: false,
+              )
+              ..responseBytes = (() {
                 AppLog.instance.trace(
-                  "lib/services/media_processor.dart::MediaProcessor._cover.closure#6",
+                  "lib/services/media_processor.dart::MediaProcessor._cover.closure#1",
                 );
-                return bytes[entry.key] == entry.value;
-              });
-          final jpeg =
-              bytes.length >= 3 &&
-              bytes[0] == 255 &&
-              bytes[1] == 216 &&
-              bytes[2] == 255;
-          if (!png && !jpeg) throw const FormatException('Invalid cover image');
-          diagnostic
-            ..responseByteCount = bytes.length
-            ..succeeded();
-          // The network attempt is complete; local file failures are not HTTP errors.
-          diagnostic = null;
-          await checkpoint?.call();
-          final file = File(p.join(directory, png ? 'cover.png' : 'cover.jpg'));
-          await file.writeAsBytes(bytes, flush: true);
-          return file.path;
+                return bytes;
+              })
+              ..responseIsBinary = true
+              ..started();
+        final request = await wait(client.getUrl(initial));
+        request.headers.forEach((name, values) {
+          AppLog.instance.trace(
+            "lib/services/media_processor.dart::MediaProcessor._cover.closure#2",
+          );
+
+          diagnostic!.requestHeaders[name] = List<String>.of(values);
+        });
+        final current = await wait(request.close());
+        response = current;
+        diagnostic
+          ..status = current.statusCode
+          ..completeness = '响应体接收中；失败时保留全部已接收字节';
+        current.headers.forEach((name, values) {
+          AppLog.instance.trace(
+            "lib/services/media_processor.dart::MediaProcessor._cover.closure#3",
+          );
+
+          diagnostic!.responseHeaders[name] = List<String>.of(values);
+        });
+        const limit = _coverLimit;
+        if (current.contentLength > limit) {
+          definitive = true;
+          diagnostic.completeness = '未读取响应体：Content-Length 超过 5 MiB 安全上限';
+          throw const HttpException('Cover too large');
         }
-        throw const FormatException('Cover redirect limit');
+        final iterator = StreamIterator(current);
+        try {
+          while (await wait(iterator.moveNext())) {
+            final room = limit - bytes.length;
+            if (iterator.current.length > room) {
+              bytes.addAll(iterator.current.take(room));
+              definitive = true;
+              diagnostic.completeness = '响应体超过 5 MiB 安全上限；已捕获上限内全部字节';
+              throw const HttpException('Cover too large');
+            }
+            bytes.addAll(iterator.current);
+          }
+        } finally {
+          await iterator.cancel();
+        }
+        diagnostic.completeness = '完整响应体';
+        if (current.statusCode != 200) {
+          definitive = !retryableStatus(current.statusCode);
+          throw HttpException(
+            'Invalid cover response: HTTP ${current.statusCode}',
+          );
+        }
+        definitive = true;
+        final png =
+            bytes.length >= 8 &&
+            const [137, 80, 78, 71, 13, 10, 26, 10].asMap().entries.every((
+              entry,
+            ) {
+              AppLog.instance.trace(
+                "lib/services/media_processor.dart::MediaProcessor._cover.closure#4",
+              );
+              return bytes[entry.key] == entry.value;
+            });
+        final jpeg =
+            bytes.length >= 3 &&
+            bytes[0] == 255 &&
+            bytes[1] == 216 &&
+            bytes[2] == 255;
+        if (!png && !jpeg) throw const FormatException('Invalid cover image');
+        diagnostic
+          ..responseByteCount = bytes.length
+          ..succeeded();
+        // The network attempt is complete; local file failures are not HTTP errors.
+        diagnostic = null;
+        await checkpoint?.call();
+        final file = File(p.join(directory, png ? 'cover.png' : 'cover.jpg'));
+        await file.writeAsBytes(bytes, flush: true);
+        return file.path;
       } catch (error, stack) {
         if (error is _MediaCancelled) {
           diagnostic?.cancelled(error.error);

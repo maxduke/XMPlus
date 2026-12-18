@@ -90,10 +90,14 @@ class SubscriptionPage {
 }
 
 class FavoritePage {
-  FavoritePage({required List<Track> items, required this.hasMore})
-    : items = List.unmodifiable(items) {
+  FavoritePage({
+    required this.page,
+    required List<Track> items,
+    required this.hasMore,
+  }) : items = List.unmodifiable(items) {
     AppLog.instance.trace("lib/api/xmly_experience.dart::FavoritePage.new");
   }
+  final int page;
   final List<Track> items;
   final bool hasMore;
 }
@@ -499,7 +503,8 @@ class XmlyExperience {
     );
 
     final seen = <String>{};
-    for (var page = 1; page <= 10000; page++) {
+    var page = 1;
+    while (page <= xmlyMaxPage) {
       final result = await _favorites(page: page);
       final ids = result.items.map((track) {
         AppLog.instance.trace(
@@ -514,6 +519,7 @@ class XmlyExperience {
         throw const XmlyException('repeated_page', '列表分页未前进，请刷新后重试');
       }
       if (!more) return seen;
+      page = result.page + 1;
     }
     throw const XmlyException('page_limit', '列表超出读取范围，无法确认状态');
   }
@@ -884,47 +890,70 @@ class XmlyExperience {
       "lib/api/xmly_experience.dart::XmlyExperience._favorites",
     );
 
-    _requireAccount();
     _paging(page, pageSize);
-    final data = await _get('/lite-mobile/like/v1/user-likes', {
-      'pageId': page,
-      'pageSize': pageSize,
-    });
-    final maxPage = _integer(data['maxPageId']);
-    // Lite returns zeroed pagination for an empty favorite library, including
-    // pageId/pageSize, regardless of the requested first page.
-    if (page == 1 &&
-        _integer(data['pageId']) == 0 &&
-        _integer(data['pageSize']) == 0 &&
-        maxPage == 0 &&
-        _integer(data['totalCount']) == 0 &&
-        data['dataList'] is List &&
-        (data['dataList'] as List).isEmpty) {
-      return FavoritePage(items: const [], hasMore: false);
-    }
-    if (_integer(data['pageId']) != page ||
-        _integer(data['pageSize']) != pageSize ||
-        maxPage == null)
-      throw _invalid;
-    final items = <Track>[];
-    final ids = <String>{};
-    for (final raw in _list(data['dataList'], maximum: pageSize)) {
-      final row = xmlyMap(raw);
-      if (_integer(row['resourceType']) != 1) throw _invalid;
-      final track = Track.fromApi({
-        ...row,
-        'isPaid': row['paid'],
-        'isAuthorized': row['authorized'],
+    late final skipped = <(int, String)>{};
+    for (var current = page; current <= xmlyMaxPage; current++) {
+      _requireAccount();
+      final data = await _get('/lite-mobile/like/v1/user-likes', {
+        'pageId': current,
+        'pageSize': pageSize,
       });
-      if (track.albumId.isEmpty) throw _invalid;
-      if (!ids.add(track.id))
-        throw const XmlyException('repeated_page', '收藏列表重复，请刷新后重试');
-      items.add(track);
+      final maxPage = _integer(data['maxPageId']);
+      final rows = _list(data['dataList'], maximum: pageSize);
+      // Lite zeroes all pagination fields for an empty favorite library.
+      if (current == 1 &&
+          _integer(data['pageId']) == 0 &&
+          _integer(data['pageSize']) == 0 &&
+          maxPage == 0 &&
+          _integer(data['totalCount']) == 0 &&
+          rows.isEmpty) {
+        return FavoritePage(page: current, items: const [], hasMore: false);
+      }
+      if (_integer(data['pageId']) != current ||
+          _integer(data['pageSize']) != pageSize ||
+          maxPage == null ||
+          (current < maxPage && rows.isEmpty) ||
+          (current > maxPage && rows.isNotEmpty)) {
+        throw _invalid;
+      }
+      final items = <Track>[];
+      final ids = <String>{};
+      for (final raw in rows) {
+        final row = raw as Map<String, dynamic>;
+        final type = _integer(row['resourceType']);
+        if (type == null || type == 0) throw _invalid;
+        if (type != 1) continue;
+        final track = Track.fromApi({
+          ...row,
+          'isPaid': row['paid'],
+          'isAuthorized': row['authorized'],
+        });
+        if (track.albumId.isEmpty) throw _invalid;
+        if (!ids.add(track.id)) {
+          throw const XmlyException('repeated_page', '收藏列表重复，请刷新后重试');
+        }
+        items.add(track);
+      }
+      // A page of other resource types advances the server cursor even though
+      // it adds no tracks. Stop if the service keeps returning the same rows.
+      final more = current < maxPage;
+      if (items.isEmpty && rows.isNotEmpty && (more || current > page)) {
+        final before = skipped.length;
+        for (final row in rows) {
+          final id = row['resourceId'] ?? row['id'] ?? row['trackId'];
+          final key = id == null
+              ? sha256.convert(utf8.encode(jsonEncode(row))).toString()
+              : '$id';
+          skipped.add((_integer(row['resourceType'])!, key));
+        }
+        if (skipped.length == before) {
+          throw const XmlyException('repeated_page', '列表分页未前进，请刷新后重试');
+        }
+        if (more) continue;
+      }
+      return FavoritePage(page: current, items: items, hasMore: more);
     }
-    final more = page < maxPage;
-    if ((more && items.isEmpty) || (items.isNotEmpty && page > maxPage))
-      throw _invalid;
-    return FavoritePage(items: items, hasMore: more);
+    throw const XmlyException('page_limit', '列表超出读取范围，无法确认状态');
   }
 
   Future<bool> isFavorite(String trackId) async {

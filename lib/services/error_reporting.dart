@@ -457,6 +457,7 @@ bool _isExpectedError(Object? error, Object? diagnostics) {
       'request_cancelled',
       'login_required',
       'login_expired',
+      'insufficient_quota',
       'permission_denied',
       'content_removed',
       'rate_limited',

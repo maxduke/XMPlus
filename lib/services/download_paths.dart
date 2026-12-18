@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
+import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 import 'package:win32/win32.dart' as win;
 
@@ -23,6 +24,7 @@ class DownloadPaths {
   static const mediaManifestSuffix = '.xmplus-media.json';
   static const _mediaProbeName = 'output.abcdefghij';
   static const _temporarySuffixReserve = '0000000000000000';
+  static final _directoryLock = Lock(reentrant: true);
   static int get _maxTargetPath {
     AppLog.instance.trace(
       "lib/services/download_paths.dart::DownloadPaths._maxTargetPath.get",
@@ -71,9 +73,7 @@ class DownloadPaths {
           reserveBytes > 0x7fffffffffffffff - minimumMiB * _mib) {
         throw const XmlyException('invalid_space', '可用空间设置无效');
       }
-      if (!await Directory(base).exists()) {
-        throw const XmlyException('download_directory', '下载目录不存在，请重新选择');
-      }
+      await ensureDirectory(base);
       // A real write, flush and deletion tests this account's access, not mode bits.
       Directory? probeDirectory;
       try {
@@ -152,6 +152,33 @@ class DownloadPaths {
       if (available < minimumMiB * _mib + reserveBytes) {
         throw const XmlyException('disk_space', '下载空间不足，请释放空间或更换目录');
       }
+    });
+  }
+
+  Future<void> ensureDirectory(String path) {
+    AppLog.instance.trace(
+      'lib/services/download_paths.dart::DownloadPaths.ensureDirectory',
+    );
+    return _directoryLock.synchronized(() async {
+      AppLog.instance.trace(
+        'lib/services/download_paths.dart::DownloadPaths.ensureDirectory.closure#1',
+      );
+      final directory = Directory(path);
+      if (await directory.exists()) return;
+      final parent = p.dirname(path);
+      if (parent != path) await ensureDirectory(parent);
+      if (await File(path).exists()) {
+        final backup = p.join(
+          parent,
+          '${safeComponent(p.basename(path), id: const Uuid().v4())}.backup',
+        );
+        if (Platform.isWindows) {
+          _WindowsFiles.commit(path, backup, overwrite: false);
+        } else {
+          await _PosixFiles.commit(path, backup, overwrite: false);
+        }
+      }
+      await directory.create();
     });
   }
 

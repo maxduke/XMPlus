@@ -601,7 +601,9 @@ class ConfigArchive {
             job.total < 0 ||
             job.page < 1 ||
             job.page > xmlyMaxPage ||
-            job.seen.length !=
+            // Consolidated jobs retain observations from every old cursor;
+            // resume rechecks the catalogue before advancing the lower cursor.
+            job.seen.length <
                 (job.page * xmlyAlbumPageSize).clamp(0, job.total) ||
             job.seen.toSet().length != job.seen.length ||
             job.taskIds.toSet().length != job.taskIds.length ||

@@ -904,7 +904,31 @@ class XmlyClient {
               origin == cachedAlbumOrigin &&
               path == _historyQueryPath &&
               (payload['ret'] == -1 || payload['ret'] == '-1');
-          throw const XmlyException('rejected', '喜马拉雅拒绝了请求', definitive: true);
+          // Only the allow-listed route is safe to group by, never options.uri.
+          final endpoint = path
+              .replaceFirst(RegExp(r'/ts-[0-9]+$'), '/ts-{timestamp}')
+              .replaceAll(RegExp(r'/[0-9]+(?=/|$)'), '/{id}');
+          final apiCode = diagnostic.apiCode;
+          throw XmlyException(
+            'rejected',
+            '喜马拉雅拒绝了请求',
+            definitive: true,
+            diagnostics: {
+              'apiRejection': {
+                'method': method,
+                'endpoint': endpoint,
+                'apiCode': apiCode,
+                'authenticated': authenticated,
+              },
+            },
+            fingerprint: [
+              'xmplus',
+              'api_rejected',
+              method,
+              endpoint,
+              apiCode?.toString() ?? 'unknown',
+            ],
+          );
         } on XmlyException catch (error, stack) {
           if (origin != paidOrigin ||
               method != 'GET' ||

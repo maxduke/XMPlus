@@ -1002,7 +1002,16 @@ class PlayerService {
           AppLog.instance.trace(
             'lib/services/player_service.dart::PlayerService.playAlbum.closure#1.closure#3',
           );
-          return XmlyDiscovery(client).locateTrack(albumId: album, trackId: id);
+          return XmlyDiscovery(client).locateTrack(
+            albumId: album,
+            trackId: id,
+            checkpoint: () {
+              AppLog.instance.trace(
+                'lib/services/player_service.dart::PlayerService.playAlbum.closure#1.closure#3.closure#1',
+              );
+              if (request != _request) throw const DownloadStopped();
+            },
+          );
         });
         final offset = hint.absoluteOffset;
         if (offset >= 0 && offset < result.total) {

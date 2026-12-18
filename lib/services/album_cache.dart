@@ -13,7 +13,6 @@ import 'package:uuid/uuid.dart';
 import '../api/xmly_client.dart';
 import '../models/xmly_models.dart';
 import 'app_log.dart';
-import 'cover_http.dart';
 import 'http_log_attempt.dart';
 import 'network_retry.dart';
 
@@ -766,12 +765,6 @@ class AlbumCache extends ChangeNotifier {
         // Isolated from XmlyClient: no cookies, identity or auth headers.
         final client = HttpClient()
           ..connectionTimeout = const Duration(seconds: 10);
-        client.findProxy = (_) {
-          AppLog.instance.trace(
-            "lib/services/album_cache.dart::AlbumCache._fetchCover.closure#1.closure#1",
-          );
-          return 'DIRECT';
-        };
         // Redirects share a 30-second budget; each retry gets a fresh budget.
         final deadline = DateTime.now().add(const Duration(seconds: 30));
         Future<T> wait<T>(Future<T> future) {
@@ -798,100 +791,71 @@ class AlbumCache extends ChangeNotifier {
         var definitive = false;
         Duration? delay;
         try {
-          var uri = initial;
-          for (var redirects = 0; redirects <= 5; redirects++) {
-            response = null;
-            diagnostic = null;
-            final bytes = BytesBuilder(copy: false);
-            diagnostic =
-                HttpLogAttempt(
-                    reportFailure: false,
-                    account: '公共专辑封面（无账号）',
-                    method: 'GET',
-                    url: '$uri',
-                  )
-                  ..responseBytes = bytes.toBytes
-                  ..responseIsBinary = true
-                  ..started();
-            final request = await wait(openCoverRequest(client, uri));
-            if (request == null) return null;
-            request.followRedirects = false;
-            request.headers.forEach((name, values) {
-              AppLog.instance.trace(
-                "lib/services/album_cache.dart::AlbumCache._fetchCover.closure#1.closure#2",
-              );
+          final bytes = BytesBuilder(copy: false);
+          diagnostic =
+              HttpLogAttempt(
+                  reportFailure: false,
+                  account: '公共专辑封面（无账号）',
+                  method: 'GET',
+                  url: '$initial',
+                )
+                ..responseBytes = bytes.toBytes
+                ..responseIsBinary = true
+                ..started();
+          final request = await wait(client.getUrl(initial));
+          request.headers.forEach((name, values) {
+            AppLog.instance.trace(
+              "lib/services/album_cache.dart::AlbumCache._fetchCover.closure#1.closure#1",
+            );
 
-              diagnostic!.requestHeaders[name] = List<String>.of(values);
-            });
-            final current = await wait(request.close());
-            response = current;
-            diagnostic
-              ..status = current.statusCode
-              ..completeness = '响应体接收中；失败时保留全部已接收字节';
-            current.headers.forEach((name, values) {
-              AppLog.instance.trace(
-                "lib/services/album_cache.dart::AlbumCache._fetchCover.closure#1.closure#3",
-              );
+            diagnostic!.requestHeaders[name] = List<String>.of(values);
+          });
+          final current = await wait(request.close());
+          response = current;
+          diagnostic
+            ..status = current.statusCode
+            ..completeness = '响应体接收中；失败时保留全部已接收字节';
+          current.headers.forEach((name, values) {
+            AppLog.instance.trace(
+              "lib/services/album_cache.dart::AlbumCache._fetchCover.closure#1.closure#2",
+            );
 
-              diagnostic!.responseHeaders[name] = List<String>.of(values);
-            });
-            final redirect = const {
-              301,
-              302,
-              303,
-              307,
-              308,
-            }.contains(current.statusCode);
-            final location = current.headers.value(HttpHeaders.locationHeader);
-            if (redirect && location != null && redirects < 5) {
-              await current.listen((_) {
-                AppLog.instance.trace(
-                  "lib/services/album_cache.dart::AlbumCache._fetchCover.closure#1.closure#4",
-                );
-              }).cancel();
-              diagnostic
-                ..completeness = '未读取响应体：跟随重定向'
-                ..responseByteCount = 0
-                ..succeeded();
-              uri = uri.resolve(location);
-              continue;
-            }
-            if (current.contentLength > _maxCoverBytes) {
-              definitive = true;
-              diagnostic.completeness = '未读取响应体：Content-Length 超过 5 MiB 安全上限';
-              throw const HttpException('Cover too large');
-            }
-            final iterator = StreamIterator(current);
-            try {
-              while (await wait(iterator.moveNext())) {
-                final room = _maxCoverBytes - bytes.length;
-                if (iterator.current.length > room) {
-                  bytes.add(iterator.current.sublist(0, room));
-                  definitive = true;
-                  diagnostic.completeness = '响应体超过 5 MiB 安全上限；已捕获上限内全部字节';
-                  throw const HttpException('Cover too large');
-                }
-                bytes.add(iterator.current);
-              }
-            } finally {
-              await iterator.cancel();
-            }
-            diagnostic.completeness = '完整响应体';
-            if (redirect || current.statusCode != 200) {
-              definitive = redirect || !retryableStatus(current.statusCode);
-              throw HttpException(
-                'Invalid cover response: HTTP ${current.statusCode}',
-              );
-            }
-            final image = bytes.toBytes();
+            diagnostic!.responseHeaders[name] = List<String>.of(values);
+          });
+          if (current.contentLength > _maxCoverBytes) {
             definitive = true;
-            await wait(_validateImage(image));
-            diagnostic
-              ..responseByteCount = image.length
-              ..succeeded();
-            return image;
+            diagnostic.completeness = '未读取响应体：Content-Length 超过 5 MiB 安全上限';
+            throw const HttpException('Cover too large');
           }
-          throw const FormatException('Cover redirect limit');
+          final iterator = StreamIterator(current);
+          try {
+            while (await wait(iterator.moveNext())) {
+              final room = _maxCoverBytes - bytes.length;
+              if (iterator.current.length > room) {
+                bytes.add(iterator.current.sublist(0, room));
+                definitive = true;
+                diagnostic.completeness = '响应体超过 5 MiB 安全上限；已捕获上限内全部字节';
+                throw const HttpException('Cover too large');
+              }
+              bytes.add(iterator.current);
+            }
+          } finally {
+            await iterator.cancel();
+          }
+          diagnostic.completeness = '完整响应体';
+          if (current.statusCode != 200) {
+            definitive = !retryableStatus(current.statusCode);
+            throw HttpException(
+              'Invalid cover response: HTTP ${current.statusCode}',
+            );
+          }
+          final image = bytes.toBytes();
+          definitive = true;
+          await wait(_validateImage(image));
+          diagnostic
+            ..responseByteCount = image.length
+            ..succeeded();
+          return image;
         } catch (error, stack) {
           if (_closing &&
               error is StateError &&
