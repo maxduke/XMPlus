@@ -219,7 +219,7 @@ Future<AlbumPage> locateCatalogueTarget({
   } else {
     try {
       final hint = await XmlyDiscovery(client)
-          .locateTrack(albumId: albumId, trackId: target.id);
+          .locateTrack(albumId: albumId, trackId: target.id, checkpoint: check);
       check();
       final first = await read(1);
       for (final page in catalogueHintPages(
@@ -834,7 +834,10 @@ class _DiscoveryPageState extends State<DiscoveryPage>
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [Text('更多'), AppIcon(Icons.chevron_right, size: 18)],
+                  children: [
+                    Text('更多'),
+                    AppIcon(Icons.chevron_right, size: 18),
+                  ],
                 ),
               ),
           ],
@@ -1805,8 +1808,11 @@ class _AlbumPageViewState extends State<AlbumPageView> {
         }
       }
       if (!active()) return;
-      if (track == null)
-        throw const XmlyException('missing_track', '专辑暂无可播放的节目');
+      if (track == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('专辑暂无可播放的节目')));
+        return;
+      }
       if (_offline) {
         await _play(
           track,

@@ -150,9 +150,20 @@ struct TaskbarControls::Impl {
   }
 
   bool RefreshIcons() noexcept {
-    const auto dpi = ::GetDpiForWindow(window);
-    const auto width = std::clamp(::GetSystemMetricsForDpi(SM_CXICON, dpi), 16, 256);
-    const auto height = std::clamp(::GetSystemMetricsForDpi(SM_CYICON, dpi), 16, 256);
+    // Per-window DPI APIs are optional on systems with thumbnail toolbars.
+    static const auto user32 = ::GetModuleHandleW(L"user32.dll");
+    static const auto window_dpi = reinterpret_cast<decltype(&::GetDpiForWindow)>(
+        ::GetProcAddress(user32, "GetDpiForWindow"));
+    static const auto metrics_for_dpi = reinterpret_cast<decltype(&::GetSystemMetricsForDpi)>(
+        ::GetProcAddress(user32, "GetSystemMetricsForDpi"));
+    const auto dpi = window_dpi ? window_dpi(window) : 0;
+    const auto icon_size = [dpi](int metric) {
+      const auto size = dpi && metrics_for_dpi ? metrics_for_dpi(metric, dpi)
+                                               : ::GetSystemMetrics(metric);
+      return std::clamp(size, 16, 256);
+    };
+    const auto width = icon_size(SM_CXICON);
+    const auto height = icon_size(SM_CYICON);
     const auto color = Foreground();
     const std::array<Glyph, 4> glyphs{
         Glyph::previous, Glyph::play, Glyph::pause, Glyph::next};

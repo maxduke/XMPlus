@@ -224,7 +224,9 @@ class CatalogueLocationHint {
       if (offset >= 0 || _id(row['albumId']) != album) throw _invalid;
       offset = index;
     }
-    if (offset < 0) throw _invalid;
+    if (offset < 0) {
+      throw const XmlyException('track_position_missing', '声音定位结果不含所选声音');
+    }
     return CatalogueLocationHint(
       albumId: album,
       trackId: track,
@@ -806,6 +808,7 @@ class XmlyDiscovery {
     required String albumId,
     required String trackId,
     int sort = 0,
+    void Function()? checkpoint,
   }) async {
     AppLog.instance.trace(
       'lib/api/xmly_discovery.dart::XmlyDiscovery.locateTrack',
@@ -815,6 +818,7 @@ class XmlyDiscovery {
     if (sort != 0 && sort != 1) {
       throw const XmlyException('invalid_sort', '排序方式无效', definitive: true);
     }
+    checkpoint?.call();
     final response = await client.request(
       'GET',
       XmlyClient.pcOrigin,
@@ -823,11 +827,43 @@ class XmlyDiscovery {
       account: false,
       signed: false,
     );
-    return CatalogueLocationHint.fromApi(
-      _object(response['data']),
-      albumId: album,
-      trackId: track,
-      sort: sort,
-    );
+    checkpoint?.call();
+    try {
+      return CatalogueLocationHint.fromApi(
+        _object(response['data']),
+        albumId: album,
+        trackId: track,
+        sort: sort,
+      );
+    } on XmlyException catch (error) {
+      if (error.code != 'track_position_missing') rethrow;
+    }
+    // Some published tracks have positionInAlbum=-1 on the web endpoint.
+    // Read verified catalogue slots only when that endpoint cannot locate them.
+    for (var page = 1; page <= xmlyMaxPage; page++) {
+      checkpoint?.call();
+      final result = await client.album(
+        album,
+        page: page,
+        ascending: sort == 0,
+      );
+      checkpoint?.call();
+      final total = result.total;
+      for (final item in result.tracks) {
+        if (item.number != track || item.albumId != album) continue;
+        final position = item.officialPosition!;
+        final offset = sort == 0 ? position - 1 : total - position;
+        return CatalogueLocationHint(
+          albumId: album,
+          trackId: track,
+          page: offset ~/ result.pageSize + 1,
+          pageSize: result.pageSize,
+          sort: sort,
+          indexInList: offset % result.pageSize,
+        );
+      }
+      if (page * result.pageSize >= total) break;
+    }
+    throw const XmlyException('missing_track', '专辑中没有找到所选声音，请刷新重试');
   }
 }

@@ -142,6 +142,16 @@ class HttpLogOperation {
         error.code == 'media_unauthorized' &&
         _failures.last['httpStatus'] == 403;
     final paidContent = error is XmlyException && error.code == 'paid_content';
+    final expectedNetwork =
+        error is XmlyException &&
+        error.code == 'network' &&
+        _failureCount == _failures.length &&
+        _failures.every((failure) {
+          AppLog.instance.trace(
+            'lib/services/http_log_operation.dart::HttpLogOperation._reportFailure.closure#1',
+          );
+          return failure['expectedTransport'] == true;
+        });
     AppLog.instance.write(
       AppLogLevel.error,
       kind == 'api' ? 'api' : 'network',
@@ -164,6 +174,7 @@ class HttpLogOperation {
       promptUser:
           promptUser &&
           _promptUser &&
+          !expectedNetwork &&
           !(error is XmlyException &&
               const {
                 'login_required',

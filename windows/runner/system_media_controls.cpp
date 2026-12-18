@@ -5,6 +5,7 @@
 #include <flutter/standard_method_codec.h>
 #include <roapi.h>
 #include <systemmediatransportcontrolsinterop.h>
+#include <versionhelpers.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Storage.h>
@@ -135,6 +136,7 @@ winrt::fire_and_forget LoadArtwork(std::weak_ptr<Mailbox> weak,
 struct SystemMediaControls::Impl {
   HWND window;
   TaskbarControls taskbar;
+  TaskbarControls::State buttons;
   flutter::MethodChannel<EncodableValue> channel;
   std::shared_ptr<Mailbox> mailbox;
   SystemMediaTransportControls controls{nullptr};
@@ -145,6 +147,7 @@ struct SystemMediaControls::Impl {
   bool position_registered = false;
   bool rate_registered = false;
   bool runtime_initialized = false;
+  bool smtc_unavailable = !IsWindows8OrGreater();
   bool seek_enabled = false;
   bool speed_enabled = false;
   int64_t duration = 0;
@@ -163,7 +166,7 @@ struct SystemMediaControls::Impl {
               Dispose();
               Initialize();
             } else if (call.method_name() == "update") {
-              if (!controls) throw std::logic_error("SMTC is not configured");
+              if (!mailbox) throw std::logic_error("Media controls are not configured");
               if (!call.arguments()) throw std::invalid_argument("Missing SMTC update payload");
               Update(Value<EncodableMap>(*call.arguments()));
             } else if (call.method_name() == "stopService") {
@@ -176,8 +179,14 @@ struct SystemMediaControls::Impl {
             }
             result->Success();
           } catch (const winrt::hresult_error& error) {
+            if (UseTaskbarOnly(error.code())) {
+              result->Success();
+              return;
+            }
+            if (call.method_name() == "configure") Dispose();
             result->Error("smtc_error", winrt::to_string(error.message()));
           } catch (const std::exception& error) {
+            if (call.method_name() == "configure") Dispose();
             result->Error("smtc_error", error.what());
           }
         });
@@ -189,9 +198,11 @@ struct SystemMediaControls::Impl {
   }
 
   void Initialize() {
-    winrt::check_hresult(::RoInitialize(RO_INIT_SINGLETHREADED));
-    runtime_initialized = true;
-    try {
+    mailbox = std::make_shared<Mailbox>();
+    mailbox->window = window;
+    if (!smtc_unavailable) {
+      winrt::check_hresult(::RoInitialize(RO_INIT_SINGLETHREADED));
+      runtime_initialized = true;
       auto interop = winrt::get_activation_factory<SystemMediaTransportControls,
                                                    ISystemMediaTransportControlsInterop>();
       winrt::check_hresult(interop->GetForWindow(
@@ -199,8 +210,6 @@ struct SystemMediaControls::Impl {
           winrt::put_abi(controls)));
       controls.IsEnabled(false);
       controls.DisplayUpdater().Type(MediaPlaybackType::Music);
-      mailbox = std::make_shared<Mailbox>();
-      mailbox->window = window;
       const std::weak_ptr<Mailbox> weak = mailbox;
       button_token = controls.ButtonPressed(
           [weak](const auto&, const SystemMediaTransportControlsButtonPressedEventArgs& args) {
@@ -237,9 +246,6 @@ struct SystemMediaControls::Impl {
           });
       rate_registered = true;
       Stop();
-    } catch (...) {
-      Dispose();
-      throw;
     }
   }
 
@@ -256,7 +262,8 @@ struct SystemMediaControls::Impl {
   }
 
   void Stop(MediaPlaybackStatus status = MediaPlaybackStatus::Closed) {
-    taskbar.Update({});
+    buttons = {};
+    taskbar.Update(buttons);
     InvalidateArtwork();
     if (mailbox) {
       std::lock_guard<std::mutex> lock(mailbox->mutex);
@@ -290,17 +297,37 @@ struct SystemMediaControls::Impl {
       mailbox->window = nullptr;
       mailbox->events.clear();
     }
+    try { Stop(); } catch (...) {}
+    ReleaseSmtc();
+    mailbox.reset();
+  }
+
+  // The taskbar uses the same command queue but does not require WinRT.
+  // Remember missing APIs across updates and reconfiguration of this window.
+  bool UseTaskbarOnly(HRESULT code) noexcept {
+    if (code != E_NOTIMPL && code != E_NOINTERFACE &&
+        code != REGDB_E_CLASSNOTREG && code != CLASS_E_CLASSNOTAVAILABLE &&
+        code != HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)) return false;
+    smtc_unavailable = true;
+    ::OutputDebugStringW(L"XMPlus SMTC unavailable; using taskbar controls only\n");
+    InvalidateArtwork();
+    ReleaseSmtc();
+    return true;
+  }
+
+  void ReleaseSmtc() noexcept {
     // Revocation can race Windows session teardown. Still revoke every token
-    // and release the channel-independent mailbox even if one call fails.
+    // and balance RoInitialize even if one call fails.
     if (controls) {
       try { if (button_registered) controls.ButtonPressed(button_token); } catch (...) {}
       try { if (position_registered) controls.PlaybackPositionChangeRequested(position_token); } catch (...) {}
       try { if (rate_registered) controls.PlaybackRateChangeRequested(rate_token); } catch (...) {}
-      try { Stop(); } catch (...) {}
+      if (smtc_unavailable) {
+        try { controls.IsEnabled(false); } catch (...) {}
+      }
     }
     button_registered = position_registered = rate_registered = false;
     controls = nullptr;
-    mailbox.reset();
     if (runtime_initialized) {
       ::RoUninitialize();
       runtime_initialized = false;
@@ -324,11 +351,16 @@ struct SystemMediaControls::Impl {
     const auto has = [&actions](const char* action) {
       return std::find(actions.begin(), actions.end(), EncodableValue(action)) != actions.end();
     };
-    controls.IsPlayEnabled(has("play") || has("playPause"));
-    controls.IsPauseEnabled(has("pause") || has("playPause"));
+    buttons = {true, status == "playing" || (has("pause") && !has("play")),
+        has("skipToPrevious"), has("play") || has("playPause"),
+        has("pause") || has("playPause"), has("skipToNext")};
+    taskbar.Update(buttons);
+    if (!controls) return;
+    controls.IsPlayEnabled(buttons.play);
+    controls.IsPauseEnabled(buttons.pause);
     controls.IsStopEnabled(has("stop"));
-    controls.IsNextEnabled(has("skipToNext"));
-    controls.IsPreviousEnabled(has("skipToPrevious"));
+    controls.IsNextEnabled(buttons.next);
+    controls.IsPreviousEnabled(buttons.previous);
     controls.IsFastForwardEnabled(has("fastForward"));
     controls.IsRewindEnabled(has("rewind"));
     seek_enabled = has("seek") && duration > 0;
@@ -372,9 +404,6 @@ struct SystemMediaControls::Impl {
     }
     updater.Update();
     controls.IsEnabled(true);
-    taskbar.Update({true, status == "playing" || (has("pause") && !has("play")),
-        has("skipToPrevious"), has("play") || has("playPause"),
-        has("pause") || has("playPause"), has("skipToNext")});
   }
 
   bool HandleWindowMessage(UINT message, WPARAM wparam, LPARAM lparam) noexcept {
@@ -399,12 +428,13 @@ struct SystemMediaControls::Impl {
   }
 
   bool Allowed(const std::string& method) const {
+    if (!buttons.visible) return false;
+    if (method == "play") return buttons.play;
+    if (method == "pause") return buttons.pause;
+    if (method == "skipToNext") return buttons.next;
+    if (method == "skipToPrevious") return buttons.previous;
     if (!controls || !controls.IsEnabled()) return false;
-    if (method == "play") return controls.IsPlayEnabled();
-    if (method == "pause") return controls.IsPauseEnabled();
     if (method == "stop") return controls.IsStopEnabled();
-    if (method == "skipToNext") return controls.IsNextEnabled();
-    if (method == "skipToPrevious") return controls.IsPreviousEnabled();
     if (method == "fastForward") return controls.IsFastForwardEnabled();
     if (method == "rewind") return controls.IsRewindEnabled();
     if (method == "seek") return seek_enabled;
@@ -438,6 +468,7 @@ struct SystemMediaControls::Impl {
               std::make_unique<EncodableValue>(std::move(event.arguments)));
         }
       } catch (const winrt::hresult_error& error) {
+        if (UseTaskbarOnly(error.code())) continue;
         ::OutputDebugStringW((L"XMPlus SMTC event: " + error.message() + L"\n").c_str());
       } catch (const std::exception&) {
         ::OutputDebugStringW(L"XMPlus SMTC event: invalid event data\n");
