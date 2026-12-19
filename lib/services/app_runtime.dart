@@ -315,6 +315,9 @@ class AppRuntime extends ChangeNotifier {
     await ledger.load();
     await albumCache.load();
     albumCache.addListener(_albumCacheChanged);
+    if (Platform.isIOS) {
+      await _relocateIosDownloadPaths();
+    }
     await downloads.load();
     if (Platform.isAndroid) {
       _androidBackground = await AndroidBackgroundService.start(downloads);
@@ -520,6 +523,131 @@ class AppRuntime extends ChangeNotifier {
     notifyListeners();
   }
 
+  static String _stripIosPrivatePrefix(String path) {
+    AppLog.instance.trace(
+      "lib/services/app_runtime.dart::AppRuntime._stripIosPrivatePrefix",
+    );
+    return path.startsWith('/private/var/')
+        ? path.substring('/private'.length)
+        : path;
+  }
+
+  Future<void> _relocateIosDownloadPaths() async {
+    AppLog.instance.trace(
+      "lib/services/app_runtime.dart::AppRuntime._relocateIosDownloadPaths",
+    );
+
+    final docs = await getApplicationDocumentsDirectory();
+    final currentRoot = absoluteFilePath(p.join(docs.path, 'XMPlus'));
+    final currentComparable = _stripIosPrivatePrefix(currentRoot);
+
+    final settings = storage.state['settings'] as Map;
+    final downloadSettings = settings['download'];
+    final configured = downloadSettings is Map
+        ? downloadSettings['rootDirectory']
+        : null;
+    final configuredNeedsUpdate =
+        configured is String &&
+        configured.isNotEmpty &&
+        !p.equals(
+          _stripIosPrivatePrefix(absoluteFilePath(configured)),
+          currentComparable,
+        );
+
+    final downloadsList = storage.state['downloads'] as List;
+    var downloadsNeedUpdate = false;
+    for (final raw in downloadsList) {
+      if (raw is! Map) continue;
+      final oldRoot = raw['rootDirectory'];
+      if (oldRoot is String &&
+          p.isAbsolute(oldRoot) &&
+          !p.equals(
+            _stripIosPrivatePrefix(absoluteFilePath(oldRoot)),
+            currentComparable,
+          )) {
+        downloadsNeedUpdate = true;
+        break;
+      }
+    }
+
+    final albumsList = storage.state['downloadAlbums'] as List? ?? const [];
+    var albumsNeedUpdate = false;
+    for (final raw in albumsList) {
+      if (raw is! Map) continue;
+      final oldRoot = raw['rootDirectory'];
+      if (oldRoot is String &&
+          p.isAbsolute(oldRoot) &&
+          !p.equals(
+            _stripIosPrivatePrefix(absoluteFilePath(oldRoot)),
+            currentComparable,
+          )) {
+        albumsNeedUpdate = true;
+        break;
+      }
+    }
+
+    if (!configuredNeedsUpdate && !downloadsNeedUpdate && !albumsNeedUpdate) {
+      return;
+    }
+
+    await storage.transaction((state) {
+      AppLog.instance.trace(
+        "lib/services/app_runtime.dart::AppRuntime._relocateIosDownloadPaths.closure#1",
+      );
+
+      if (configuredNeedsUpdate) {
+        final nextSettings = state['settings'] as Map;
+        final nextDownload = nextSettings['download'];
+        if (nextDownload is Map) {
+          nextDownload['rootDirectory'] = currentRoot;
+        }
+      }
+      if (downloadsNeedUpdate) {
+        for (final raw in state['downloads'] as List) {
+          if (raw is! Map) continue;
+          final oldRoot = raw['rootDirectory'];
+          if (oldRoot is! String || !p.isAbsolute(oldRoot)) continue;
+          final oldComparable = _stripIosPrivatePrefix(
+            absoluteFilePath(oldRoot),
+          );
+          if (p.equals(oldComparable, currentComparable)) continue;
+          raw['rootDirectory'] = currentRoot;
+          final finalPath = raw['finalPath'];
+          if (finalPath is String &&
+              finalPath.isNotEmpty &&
+              p.isAbsolute(finalPath)) {
+            final finalComparable = _stripIosPrivatePrefix(
+              absoluteFilePath(finalPath),
+            );
+            if (p.isWithin(oldComparable, finalComparable)) {
+              final relative = p.relative(finalComparable, from: oldComparable);
+              raw['finalPath'] = p.join(currentRoot, relative);
+            }
+          }
+        }
+      }
+      if (albumsNeedUpdate) {
+        for (final raw in state['downloadAlbums'] as List? ?? const []) {
+          if (raw is! Map) continue;
+          final oldRoot = raw['rootDirectory'];
+          if (oldRoot is! String || !p.isAbsolute(oldRoot)) continue;
+          final oldComparable = _stripIosPrivatePrefix(
+            absoluteFilePath(oldRoot),
+          );
+          if (p.equals(oldComparable, currentComparable)) continue;
+          raw['rootDirectory'] = currentRoot;
+        }
+      }
+    });
+
+    AppLog.instance.write(
+      AppLogLevel.info,
+      'runtime',
+      'Relocated iOS download paths to current container',
+      data: {'rootDirectory': currentRoot},
+    );
+  }
+
   Future<String> downloadRoot() async {
     AppLog.instance.trace(
       "lib/services/app_runtime.dart::AppRuntime.downloadRoot",
@@ -527,7 +655,7 @@ class AppRuntime extends ChangeNotifier {
 
     final settings = storage.state['settings'] as Map;
     final configured = (settings['download'] as Map?)?['rootDirectory'];
-    if (configured is String && configured.isNotEmpty)
+    if (!Platform.isIOS && configured is String && configured.isNotEmpty)
       return absoluteFilePath(configured);
     final parent = Platform.isAndroid
         ? await getExternalStorageDirectory() ??
@@ -539,20 +667,22 @@ class AppRuntime extends ChangeNotifier {
     final directory = await Directory(p.join(parent.path, 'XMPlus'))
         .create(recursive: true);
     if (Platform.isIOS) unawaited(IosPlatform.excludeFromBackup(directory.path));
-    await storage.transaction((state) {
-      AppLog.instance.trace(
-        "lib/services/app_runtime.dart::AppRuntime.downloadRoot.closure#1",
-      );
-
-      final settings = state['settings'] as Map;
-      final download = settings.putIfAbsent('download', () {
+    if (configured != directory.path) {
+      await storage.transaction((state) {
         AppLog.instance.trace(
-          "lib/services/app_runtime.dart::AppRuntime.downloadRoot.closure#1.closure#1",
+          "lib/services/app_runtime.dart::AppRuntime.downloadRoot.closure#1",
         );
-        return <String, dynamic>{};
-      }) as Map;
-      download['rootDirectory'] = directory.path;
-    });
+
+        final settings = state['settings'] as Map;
+        final download = settings.putIfAbsent('download', () {
+          AppLog.instance.trace(
+            "lib/services/app_runtime.dart::AppRuntime.downloadRoot.closure#1.closure#1",
+          );
+          return <String, dynamic>{};
+        }) as Map;
+        download['rootDirectory'] = directory.path;
+      });
+    }
     return directory.path;
   }
 

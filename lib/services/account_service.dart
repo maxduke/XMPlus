@@ -1183,12 +1183,19 @@ class AccountService {
     if (!pending.contains(key)) pending.add(key);
   }
 
+  static final _iosRefPattern = RegExp(
+    r'^xmly\.[0-9a-f]{64}\..+\.[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',
+  );
+
   bool _validRef(String ref, String identity) {
     AppLog.instance.trace(
       "lib/services/account_service.dart::AccountService._validRef",
     );
+    final prefixPattern = Platform.isIOS
+        ? r'xmly\.[0-9a-f]{64}\.'
+        : RegExp.escape(_prefix);
     return RegExp(
-      '^${RegExp.escape('$_prefix$identity.')}[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\$',
+      '^$prefixPattern${RegExp.escape('$identity.')}[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\$',
     ).hasMatch(ref);
   }
 
@@ -1213,7 +1220,9 @@ class AccountService {
         .toSet();
     for (final ref in pending) {
       if (ref is! String ||
-          !ref.startsWith(_prefix) ||
+          !(Platform.isIOS
+              ? _iosRefPattern.hasMatch(ref)
+              : ref.startsWith(_prefix)) ||
           referenced.contains(ref))
         continue;
       try {
