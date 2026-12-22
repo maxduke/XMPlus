@@ -56,6 +56,8 @@ class AppLog {
   Future<void>? _initializing;
   Future<void> _work = Future<void>.value();
   Timer? _timer;
+  final _traceWindow = Stopwatch()..start();
+  int _traceCount = 0;
   final _pending = ListQueue<_LogLine>();
   final _recent = ListQueue<Uint8List>();
   int _recentBytes = 0;
@@ -392,6 +394,14 @@ class AppLog {
       return;
     }
     if (_level != AppLogLevel.debug) return;
+    // Sample at most 20 methods per second before encoding or buffering them.
+    // Startup loops must leave room for network, API and player diagnostics.
+    if (_traceWindow.elapsedMilliseconds >= 1000) {
+      _traceWindow.reset();
+      _traceCount = 0;
+    }
+    if (_traceCount >= 20) return;
+    _traceCount++;
     write(AppLogLevel.debug, 'method', method);
   }
 

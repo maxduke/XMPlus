@@ -177,9 +177,9 @@ class MediaKitAudioDriver implements AudioDriver {
 
     if (_closed) throw StateError('播放器已关闭');
     MediaKit.ensureInitialized();
-    // Independent pitch remains 1.0 while scaletempo changes playback rate.
+    // Use mpv's default pitch correction when setRate changes playback speed.
     final player = Player(
-      configuration: const PlayerConfiguration(pitch: true, title: 'XMPlus'),
+      configuration: const PlayerConfiguration(title: 'XMPlus'),
     );
     _player = player;
     _subscriptions.addAll([
@@ -576,7 +576,6 @@ class MediaKitAudioDriver implements AudioDriver {
             ),
             play: false,
           );
-          await player.setPitch(1.0);
         } finally {
           _opening = false;
         }
