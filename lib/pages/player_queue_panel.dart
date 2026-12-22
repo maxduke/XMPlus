@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../common/widgets/app_icon.dart';
 import '../common/widgets/app_scrollbar.dart';
 import '../common/widgets/adaptive_text.dart';
+import '../common/widgets/content_paging.dart';
 import '../models/xmly_models.dart';
 import '../services/app_log.dart';
 import '../services/app_runtime.dart';
@@ -241,6 +243,79 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
     });
   }
 
+  int _albumCurrentPage(int total, int pageSize) {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._albumCurrentPage',
+    );
+    final lastPage = (total / pageSize).ceil().clamp(1, 10000);
+    final pos =
+        widget.runtime.player.current?.officialPosition ??
+        widget.runtime.player.current?.orderNo;
+    if (pos != null && pos > 0) {
+      return ((pos - 1) ~/ pageSize + 1).clamp(1, lastPage);
+    }
+    return (widget.runtime.player.albumPage ?? 1).clamp(1, lastPage);
+  }
+
+  void _openAlbumPageJump() {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._openAlbumPageJump',
+    );
+    unawaited(_jumpAlbumPage());
+  }
+
+  Future<void> _jumpAlbumPage() async {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage',
+    );
+    final player = widget.runtime.player;
+    final albumId = player.sourceAlbumId;
+    final total = player.albumTotal ?? 0;
+    final pageSize = player.albumPageSize ?? xmlyAlbumPageSize;
+    if (_busy ||
+        player.queueSource != 'album' ||
+        albumId.isEmpty ||
+        total <= pageSize) {
+      return;
+    }
+    final currentPage = _albumCurrentPage(total, pageSize);
+    final target = await showPageJumpDialog(
+      context,
+      page: currentPage,
+      total: total,
+      pageSize: pageSize,
+    );
+    if (target == null || !mounted) return;
+    await _run(() async {
+      AppLog.instance.trace(
+        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage.closure#1',
+      );
+      final client = widget.runtime.client;
+      final result = await client.album(
+        albumId,
+        page: target,
+        pageSize: pageSize,
+      );
+      if (result.tracks.isEmpty) {
+        throw const XmlyException('empty_album', '该页暂无声音');
+      }
+      await player.playAlbum(
+        albumId,
+        result.tracks.first.id,
+        page: target,
+        track: result.tracks.first,
+        accountIdentity: client.accountAvailable ? client.identity : null,
+      );
+    });
+    if (!mounted || _error != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppLog.instance.trace(
+        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage.closure#2',
+      );
+      if (mounted) _showCurrent();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLog.instance.trace(
@@ -262,6 +337,18 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
 
               final player = widget.runtime.player;
               _tracks = player.queue;
+              final albumTotal = player.albumTotal ?? 0;
+              final albumPageSize = player.albumPageSize ?? xmlyAlbumPageSize;
+              final albumLastPage = albumTotal > albumPageSize
+                  ? (albumTotal / albumPageSize).ceil().clamp(1, 10000)
+                  : 1;
+              final canJumpAlbumPage =
+                  player.queueSource == 'album' &&
+                  player.sourceAlbumId.isNotEmpty &&
+                  albumLastPage > 1;
+              final countLabel = canJumpAlbumPage && albumTotal > _tracks.length
+                  ? '${_tracks.length}/$albumTotal 集'
+                  : '${_tracks.length} 集';
               return Column(
                 children: [
                   ConstrainedBox(
@@ -285,7 +372,7 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       AdaptiveText(
-                                        '${_tracks.length} 集 · ${player.queueSource == 'album' ? '专辑播放' : player.queueSourceLabel}',
+                                        '$countLabel · ${player.queueSource == 'album' ? '专辑播放' : player.queueSourceLabel}',
                                         style: Theme.of(context)
                                             .textTheme
                                             .bodySmall,
@@ -383,6 +470,16 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                   ),
                                   label: const Text('倒序'),
                                 ),
+                                if (canJumpAlbumPage)
+                                  TextButton(
+                                    key: const ValueKey('jumpPlayerQueuePage'),
+                                    onPressed: _busy
+                                        ? null
+                                        : _openAlbumPageJump,
+                                    child: Text(
+                                      '选集 · ${_albumCurrentPage(albumTotal, albumPageSize)}/$albumLastPage 页',
+                                    ),
+                                  ),
                                 if (player.queueSource == 'album' &&
                                     player.sourceAlbumId.isNotEmpty)
                                   TextButton(
