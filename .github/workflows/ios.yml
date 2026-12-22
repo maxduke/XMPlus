@@ -102,6 +102,11 @@ jobs:
           test -s "build/ios/${ipa_name}"
           (cd build/ios && shasum -a 256 "${ipa_name}" > SHA256SUMS-IOS)
           ls -lh "build/ios/${ipa_name}"
+      - name: Audit unsigned IPA
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_BUILD: ${{ steps.version.outputs.build }}
+        run: bash tool/ios/audit_ipa.sh "build/ios/XMPlus-${APP_VERSION}-b${APP_BUILD}-ios-arm64-unsigned.ipa"
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v6
         with:
