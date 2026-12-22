@@ -59,6 +59,16 @@ void _recordQueueError(
 
 // Shared by the mini and expanded player; released with the player service.
 final _positions = Expando<_QueuePosition>();
+final _albumMeta = <String, ({int total, int pageSize})>{};
+
+void _cacheAlbumMeta(String albumId, int total, int pageSize) {
+  AppLog.instance.trace('lib/pages/player_queue_panel.dart::_cacheAlbumMeta');
+  if (albumId.isEmpty || total <= 0 || pageSize <= 0) return;
+  if (_albumMeta.length >= 64 && !_albumMeta.containsKey(albumId)) {
+    _albumMeta.remove(_albumMeta.keys.first);
+  }
+  _albumMeta[albumId] = (total: total, pageSize: pageSize);
+}
 
 class _QueuePosition {
   String? trackId;
@@ -91,15 +101,92 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
   bool _confirmClear = false;
   String? _error;
 
+  String get _effectiveAlbumId {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._effectiveAlbumId.get',
+    );
+    final player = widget.runtime.player;
+    return player.sourceAlbumId.isNotEmpty
+        ? player.sourceAlbumId
+        : (player.current?.albumId ?? '');
+  }
+
+  ({int total, int pageSize}) _resolvedAlbumMeta(String albumId) {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._resolvedAlbumMeta',
+    );
+    final player = widget.runtime.player;
+    final pageSize = player.albumPageSize ?? xmlyAlbumPageSize;
+    if (albumId.isNotEmpty &&
+        player.sourceAlbumId == albumId &&
+        (player.albumTotal ?? 0) > 0) {
+      _cacheAlbumMeta(albumId, player.albumTotal!, pageSize);
+      return (total: player.albumTotal!, pageSize: pageSize);
+    }
+    if (albumId.isNotEmpty && _albumMeta[albumId] != null) {
+      return _albumMeta[albumId]!;
+    }
+    return (total: 0, pageSize: pageSize);
+  }
+
   bool get _isBrowsing {
     AppLog.instance.trace(
       'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._isBrowsing.get',
     );
-    final player = widget.runtime.player;
     return _browsingPage != null &&
         _browsingAlbumId.isNotEmpty &&
-        _browsingAlbumId == player.sourceAlbumId &&
-        player.queueSource == 'album';
+        _browsingAlbumId == _effectiveAlbumId;
+  }
+
+  void _enterBrowsing(String albumId, int page, List<Track> tracks) {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._enterBrowsing',
+    );
+    if (!mounted) return;
+    setState(() {
+      AppLog.instance.trace(
+        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._enterBrowsing.closure#1',
+      );
+      _browsingPage = page;
+      _browsingAlbumId = albumId;
+      _browsingTracks = tracks;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppLog.instance.trace(
+        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._enterBrowsing.closure#2',
+      );
+      if (mounted && _scroll?.hasClients == true) {
+        _scroll!.jumpTo(0);
+      }
+    });
+  }
+
+  Future<AlbumPage?> _fetchAlbumPage(
+    String albumId,
+    int page,
+    int pageSize,
+  ) async {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._fetchAlbumPage',
+    );
+    AlbumPage? loaded;
+    await _run(() async {
+      AppLog.instance.trace(
+        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._fetchAlbumPage.closure#1',
+      );
+      final result = await widget.runtime.client.album(
+        albumId,
+        page: page,
+        pageSize: pageSize,
+      );
+      if (result.tracks.isEmpty) {
+        throw const XmlyException('empty_album', '该页暂无声音');
+      }
+      _cacheAlbumMeta(albumId, result.total, pageSize);
+      loaded = result;
+    });
+    if (!mounted || _error != null) return null;
+    return loaded;
   }
 
   void _exitBrowsing() {
@@ -323,19 +410,21 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
     AppLog.instance.trace(
       'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._albumCurrentPage',
     );
-    final lastPage = (total / pageSize).ceil().clamp(1, 10000);
+    final player = widget.runtime.player;
+    final lastPage = total > 0 ? (total / pageSize).ceil().clamp(1, 10000) : 10000;
     if (_isBrowsing) {
       return _browsingPage!.clamp(1, lastPage);
     }
-    if (_tracks.length > pageSize) {
-      final pos =
-          widget.runtime.player.current?.officialPosition ??
-          widget.runtime.player.current?.orderNo;
-      if (pos != null && pos > 0) {
-        return ((pos - 1) ~/ pageSize + 1).clamp(1, lastPage);
-      }
+    if (player.queueSource == 'album' &&
+        player.albumPage != null &&
+        _tracks.length <= pageSize) {
+      return player.albumPage!.clamp(1, lastPage);
     }
-    return (widget.runtime.player.albumPage ?? 1).clamp(1, lastPage);
+    final pos = player.current?.officialPosition ?? player.current?.orderNo;
+    if (pos != null && pos > 0) {
+      return ((pos - 1) ~/ pageSize + 1).clamp(1, lastPage);
+    }
+    return (player.albumPage ?? 1).clamp(1, lastPage);
   }
 
   void _openAlbumPageJump() {
@@ -350,60 +439,44 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
       'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage',
     );
     final player = widget.runtime.player;
-    final albumId = player.sourceAlbumId;
-    final total = player.albumTotal ?? 0;
-    final pageSize = player.albumPageSize ?? xmlyAlbumPageSize;
-    if (_busy ||
-        player.queueSource != 'album' ||
-        albumId.isEmpty ||
-        total <= pageSize) {
+    final albumId = _effectiveAlbumId;
+    if (_busy || albumId.isEmpty) return;
+    final meta = _resolvedAlbumMeta(albumId);
+    var total = meta.total;
+    final pageSize = meta.pageSize;
+    final isLiveAlbumQueue =
+        player.queueSource == 'album' && player.sourceAlbumId == albumId;
+    AlbumPage? prefetched;
+    if (total <= 0) {
+      prefetched = await _fetchAlbumPage(albumId, 1, pageSize);
+      if (prefetched == null) return;
+      total = prefetched.total;
+    }
+    if (total <= pageSize) {
+      if (isLiveAlbumQueue) return;
+      final page1 = prefetched ?? await _fetchAlbumPage(albumId, 1, pageSize);
+      if (page1 != null) _enterBrowsing(albumId, 1, page1.tracks);
       return;
     }
-    final currentPage = _albumCurrentPage(total, pageSize);
     final target = await showPageJumpDialog(
       context,
-      page: currentPage,
+      page: _albumCurrentPage(total, pageSize),
       total: total,
       pageSize: pageSize,
     );
     if (target == null || !mounted) return;
-    if (target == (player.albumPage ?? 1) && _tracks.length <= pageSize) {
+    if (isLiveAlbumQueue &&
+        target == (player.albumPage ?? 1) &&
+        _tracks.length <= pageSize) {
       if (_isBrowsing) _returnToLiveQueue();
       return;
     }
-    await _run(() async {
-      AppLog.instance.trace(
-        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage.closure#1',
-      );
-      final client = widget.runtime.client;
-      final result = await client.album(
-        albumId,
-        page: target,
-        pageSize: pageSize,
-      );
-      if (result.tracks.isEmpty) {
-        throw const XmlyException('empty_album', '该页暂无声音');
-      }
-      if (mounted) {
-        setState(() {
-          AppLog.instance.trace(
-            'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage.closure#1.closure#1',
-          );
-          _browsingPage = target;
-          _browsingAlbumId = albumId;
-          _browsingTracks = result.tracks;
-        });
-      }
-    });
-    if (!mounted || _error != null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      AppLog.instance.trace(
-        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage.closure#2',
-      );
-      if (mounted && _scroll?.hasClients == true) {
-        _scroll!.jumpTo(0);
-      }
-    });
+    final pageData = prefetched != null && prefetched.page == target
+        ? prefetched
+        : await _fetchAlbumPage(albumId, target, pageSize);
+    if (pageData != null) {
+      _enterBrowsing(albumId, target, pageData.tracks);
+    }
   }
 
   @override
@@ -429,18 +502,29 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
               _tracks = player.queue;
               final browsing = _isBrowsing;
               final displayTracks = browsing ? _browsingTracks : _tracks;
-              final albumTotal = player.albumTotal ?? 0;
-              final albumPageSize = player.albumPageSize ?? xmlyAlbumPageSize;
+              final effectiveAlbumId = _effectiveAlbumId;
+              final albumMeta = _resolvedAlbumMeta(effectiveAlbumId);
+              final albumTotal = albumMeta.total;
+              final albumPageSize = albumMeta.pageSize;
               final albumLastPage = albumTotal > albumPageSize
                   ? (albumTotal / albumPageSize).ceil().clamp(1, 10000)
                   : 1;
-              final canJumpAlbumPage =
+              final isLiveAlbumQueue =
                   player.queueSource == 'album' &&
-                  player.sourceAlbumId.isNotEmpty &&
-                  albumLastPage > 1;
+                  player.sourceAlbumId == effectiveAlbumId &&
+                  effectiveAlbumId.isNotEmpty;
+              final canJumpAlbumPage =
+                  effectiveAlbumId.isNotEmpty &&
+                  !(isLiveAlbumQueue &&
+                      albumTotal > 0 &&
+                      albumTotal <= albumPageSize);
               final countLabel = browsing
-                  ? '第 $_browsingPage/$albumLastPage 页 · 共 $albumTotal 集'
-                  : (canJumpAlbumPage && albumTotal > _tracks.length
+                  ? (albumLastPage > 1
+                        ? '第 $_browsingPage/$albumLastPage 页 · 共 $albumTotal 集'
+                        : (albumTotal > 0
+                              ? '共 $albumTotal 集'
+                              : '第 $_browsingPage 页 · ${_browsingTracks.length} 集'))
+                  : (isLiveAlbumQueue && albumTotal > _tracks.length
                         ? '${_tracks.length}/$albumTotal 集'
                         : '${_tracks.length} 集');
               return Column(
@@ -572,7 +656,9 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                         ? null
                                         : _openAlbumPageJump,
                                     child: Text(
-                                      '选集 · ${_albumCurrentPage(albumTotal, albumPageSize)}/$albumLastPage 页',
+                                      albumLastPage > 1
+                                          ? '选集 · ${_albumCurrentPage(albumTotal, albumPageSize)}/$albumLastPage 页'
+                                          : '选集',
                                     ),
                                   ),
                                 if (browsing)
