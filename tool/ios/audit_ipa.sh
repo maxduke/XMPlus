@@ -32,6 +32,12 @@ if [[ -n "$unexpected" ]]; then
   exit 1
 fi
 
+unexpected_fonts=$(find "$app" -iname 'HarmonyOS_Sans_SC*.ttf')
+if [[ -n "$unexpected_fonts" ]]; then
+  printf 'FAIL unexpected bundled HarmonyOS font in %s:\n%s\n' "$ipa" "$unexpected_fonts" >&2
+  exit 1
+fi
+
 checked=0
 while IFS= read -r -d '' binary; do
   description=$(/usr/bin/file -b "$binary")

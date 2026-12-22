@@ -248,9 +248,37 @@ def strip_media_kit_libs_audio() -> None:
     print(f'Stripped {count} media_kit_libs_audio entry from pubspec.yaml for iOS build.')
 
 
+def strip_bundled_fonts() -> None:
+    pubspec = ROOT / 'pubspec.yaml'
+    text = pubspec.read_bytes().decode('utf-8')
+    updated, fonts_count = re.subn(
+        r'^[ \t]{2}fonts:[ \t]*\r?\n(?:(?:[ \t]{4,}[^\r\n]*|[ \t]*)(?:\r?\n|$))*',
+        '',
+        text,
+        flags=re.M,
+    )
+    updated, lic_count = re.subn(
+        r'^[ \t]*-[ \t]*licenses/fonts/HarmonyOS_Sans_SC_LICENSE\.txt[ \t]*(?:\r?\n|$)',
+        '',
+        updated,
+        flags=re.M,
+    )
+    if fonts_count == 0 and lic_count == 0:
+        print('Bundled fonts not present in pubspec.yaml; nothing to strip.')
+        return
+    pubspec.write_bytes(updated.encode('utf-8'))
+    print(
+        f'Stripped {fonts_count} fonts block and {lic_count} font license entry from pubspec.yaml for iOS build.'
+    )
+
+
 def main() -> None:
-    if '--strip-media-kit' in sys.argv[1:]:
-        strip_media_kit_libs_audio()
+    args = sys.argv[1:]
+    if '--strip-media-kit' in args or '--strip-fonts' in args:
+        if '--strip-media-kit' in args:
+            strip_media_kit_libs_audio()
+        if '--strip-fonts' in args:
+            strip_bundled_fonts()
         return
     if not IOS_DIR.is_dir():
         raise SystemExit(f'Missing generated {IOS_DIR} directory')

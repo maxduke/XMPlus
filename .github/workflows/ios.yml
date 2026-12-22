@@ -74,9 +74,9 @@ jobs:
         run: python3 tool/ios/configure_ios.py
       - name: Resolve locked dependencies
         run: flutter pub get --enforce-lockfile
-      - name: Strip unused media_kit_libs_audio for iOS
+      - name: Strip unused iOS assets and media_kit binaries
         run: |
-          python3 tool/ios/configure_ios.py --strip-media-kit
+          python3 tool/ios/configure_ios.py --strip-media-kit --strip-fonts
           flutter pub get --offline
       - name: Check method trace coverage
         run: dart --disable-dart-dev --packages=.dart_tool/package_config.json tool/check_method_trace.dart
