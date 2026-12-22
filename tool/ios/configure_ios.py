@@ -46,6 +46,8 @@ def patch_app_delegate() -> None:
     else:
         raise SystemExit('Could not find GeneratedPluginRegistrant.register call in AppDelegate.swift')
 
+    if 'import CryptoKit' not in source:
+        source = 'import CryptoKit\n' + source
     if 'import UIKit' not in source:
         source = 'import UIKit\n' + source
     if 'import Flutter' not in source:

@@ -51,10 +51,12 @@ class PlaybackModeButton extends StatefulWidget {
   const PlaybackModeButton({
     required this.runtime,
     this.menuItem = false,
+    this.showLabel = false,
     super.key,
   });
   final AppRuntime runtime;
   final bool menuItem;
+  final bool showLabel;
 
   @override
   State<PlaybackModeButton> createState() {
@@ -74,7 +76,7 @@ class _PlaybackModeButtonState extends State<PlaybackModeButton> {
       "lib/pages/playback_mode_control.dart::_PlaybackModeButtonState._select",
     );
 
-    if (_saving) return;
+    if (!mounted || _saving) return;
     setState(() {
       AppLog.instance.trace(
         "lib/pages/playback_mode_control.dart::_PlaybackModeButtonState._select.closure#1",
@@ -168,13 +170,21 @@ class _PlaybackModeButtonState extends State<PlaybackModeButton> {
               size: 20,
               color: mode == 'off' ? null : colors.primary,
             );
-            return PlaybackActionButton(
+            if (widget.menuItem || widget.showLabel) {
+              return PlaybackActionButton(
+                key: const ValueKey('playbackModeMenu'),
+                menuItem: widget.menuItem,
+                menuValue: widget.menuItem
+                    ? (_saving ? '保存中' : playbackModeLabel(mode))
+                    : null,
+                label: widget.menuItem ? '播放模式' : playbackModeShortLabel(mode),
+                tooltip: playbackModeLabel(mode),
+                icon: icon,
+                onPressed: onPressed,
+              );
+            }
+            return IconButton(
               key: const ValueKey('playbackModeMenu'),
-              menuItem: widget.menuItem,
-              menuValue: widget.menuItem
-                  ? (_saving ? '保存中' : playbackModeLabel(mode))
-                  : null,
-              label: widget.menuItem ? '播放模式' : playbackModeShortLabel(mode),
               tooltip: playbackModeLabel(mode),
               icon: icon,
               onPressed: onPressed,

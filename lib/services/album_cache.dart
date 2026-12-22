@@ -535,7 +535,11 @@ class AlbumCache extends ChangeNotifier {
     return Album.fromJson({
       ...value,
       'cover_url': _publicCover(value['cover_url']),
-      'raw': {'uid': raw['uid'], 'avatarPath': _publicCover(raw['avatarPath'])},
+      'raw': {
+        'uid': raw['uid'],
+        'nickname': raw['nickname'],
+        'avatarPath': _publicCover(raw['avatarPath']),
+      },
     });
   }
 
@@ -573,6 +577,7 @@ class AlbumCache extends ChangeNotifier {
       'cover_url': _publicCover(value['cover_url']),
       'is_authorized': null,
       'raw': {
+        'nickname': xmlyMap(value['raw'])['nickname'],
         if (position != null) 'officialPosition': position,
         if (album.total > 0) 'totalCount': album.total,
       },

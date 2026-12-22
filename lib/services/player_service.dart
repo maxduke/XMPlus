@@ -638,7 +638,7 @@ class PlayerService {
     if (failure is XmlyException) {
       switch (failure.code) {
         case 'paid_content':
-          return '付费内容，不可播放';
+          return '付费内容，不可播放。若要反馈请提交在官方极速版中正常播放的截图';
         case 'file_missing':
           return '音频文件已丢失，请重新下载';
         case 'usage_uncertain':
@@ -1757,6 +1757,18 @@ class PlayerService {
     });
   }
 
+  void _applyPlaybackPolicy(PlaybackSettings settings) {
+    AppLog.instance.trace(
+      "lib/services/player_service.dart::PlayerService._applyPlaybackPolicy",
+    );
+    if (_appliedLoopMode != settings.loopMode) {
+      ++_advanceIntent;
+      _shuffle.reset();
+      _appliedLoopMode = settings.loopMode;
+    }
+    policy.updateSettings(settings);
+  }
+
   Future<void> setPlaybackMode(String mode) async {
     AppLog.instance.trace(
       "lib/services/player_service.dart::PlayerService.setPlaybackMode",
@@ -1788,7 +1800,18 @@ class PlayerService {
       local?.remove('loopMode');
       local?.remove('autoNext');
     });
-    await applySettings(updateSource: false);
+    await _run(() {
+      AppLog.instance.trace(
+        "lib/services/player_service.dart::PlayerService.setPlaybackMode.closure#2",
+      );
+      return _enqueueCommand(() async {
+        AppLog.instance.trace(
+          "lib/services/player_service.dart::PlayerService.setPlaybackMode.closure#2.closure#1",
+        );
+        _applyPlaybackPolicy(effectiveSettings);
+        _notify();
+      });
+    });
   }
 
   Future<void> setSkipSegments({
@@ -2608,7 +2631,7 @@ class PlayerService {
         if (task.needsConfirmation && task.errorCode == 'paid_content') {
           throw const XmlyException(
             'paid_content',
-            '付费内容，不可播放',
+            '付费内容，不可播放。若要反馈请提交在官方极速版中正常播放的截图',
             definitive: true,
           );
         }
@@ -2636,7 +2659,7 @@ class PlayerService {
             latest.errorCode == 'paid_content') {
           throw const XmlyException(
             'paid_content',
-            '付费内容，不可播放',
+            '付费内容，不可播放。若要反馈请提交在官方极速版中正常播放的截图',
             definitive: true,
           );
         }
@@ -3880,11 +3903,7 @@ class PlayerService {
           }
           if (_closed || request != _request) throw const DownloadStopped();
         }
-        if (_appliedLoopMode != settings.loopMode) {
-          ++_advanceIntent;
-          _shuffle.reset();
-          _appliedLoopMode = settings.loopMode;
-        }
+        _applyPlaybackPolicy(settings);
         if (AppLog.instance.level == AppLogLevel.debug) {
           _command('applySettings', {
             'updateSource': updateSource,
@@ -3896,7 +3915,6 @@ class PlayerService {
             'quality': (_settings['download'] as Map?)?['quality'],
           });
         }
-        policy.updateSettings(settings);
         await ledger.sampleCurrentState();
         if (_source != null && !_atEnd) {
           final intro = policy.introSeekPosition(position);

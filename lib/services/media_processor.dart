@@ -12,6 +12,7 @@ import '../models/xmly_models.dart';
 import 'download_paths.dart';
 import 'file_paths.dart';
 import 'android_platform.dart';
+import 'media_hash.dart';
 import 'app_log.dart';
 
 import 'http_log_attempt.dart';
@@ -193,9 +194,12 @@ class MediaProcessor {
     return match[1]!.toLowerCase();
   }
 
+  /// [sourceDigest] may only name the immutable source just verified by the
+  /// owning pipeline. Standalone callers hash their source here.
   Future<MediaResult> process({
     required String sourcePath,
     required DownloadTask task,
+    String? sourceDigest,
     Future<void> Function()? checkpoint,
   }) {
     AppLog.instance.trace(
@@ -243,7 +247,12 @@ class MediaProcessor {
           ffprobePath: _override(media, 'ffprobePath', ffprobePath),
           paths: _paths,
         );
-        return await configured._process(sourcePath, task, checked);
+        return await configured._process(
+          sourcePath,
+          task,
+          checked,
+          sourceDigest,
+        );
       } on _MediaCancelled catch (error) {
         Error.throwWithStackTrace(error.error, error.stack);
       } catch (error, stack) {
@@ -297,6 +306,7 @@ class MediaProcessor {
     String sourcePath,
     DownloadTask task,
     Future<void> Function()? checkpoint,
+    String? verifiedSourceDigest,
   ) async {
     AppLog.instance.trace(
       "lib/services/media_processor.dart::MediaProcessor._process",
@@ -406,7 +416,8 @@ class MediaProcessor {
       );
     }
     await _paths.ensureDirectory(p.dirname(target));
-    final sourceDigest = await _fileHash(source, checkpoint);
+    final sourceDigest =
+        verifiedSourceDigest ?? await _fileHash(source, checkpoint);
     final signature = sha256
         .convert(
           utf8.encode(
@@ -1096,14 +1107,7 @@ class MediaProcessor {
       "lib/services/media_processor.dart::MediaProcessor._fileHash",
     );
 
-    final sink = _DigestSink();
-    final converter = sha256.startChunkedConversion(sink);
-    await for (final bytes in File(path).openRead()) {
-      await checkpoint?.call();
-      converter.add(bytes);
-    }
-    converter.close();
-    return sink.value!.toString();
+    return MediaHash.file(path, checkpoint: checkpoint);
   }
 
   static Future<String> _iosExtension(String sourcePath) async {
@@ -1707,23 +1711,6 @@ class MediaProcessor {
     } finally {
       timer.cancel();
     }
-  }
-}
-
-class _DigestSink implements Sink<Digest> {
-  Digest? value;
-  @override
-  void add(Digest data) {
-    AppLog.instance.trace("lib/services/media_processor.dart::_DigestSink.add");
-
-    value = data;
-  }
-
-  @override
-  void close() {
-    AppLog.instance.trace(
-      "lib/services/media_processor.dart::_DigestSink.close",
-    );
   }
 }
 

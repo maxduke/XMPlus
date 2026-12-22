@@ -29,11 +29,13 @@ class PlaybackSkipButton extends StatelessWidget {
     required this.runtime,
     this.onPressed,
     this.menuItem = false,
+    this.showLabel = false,
     super.key,
   });
   final AppRuntime runtime;
   final VoidCallback? onPressed;
   final bool menuItem;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -67,15 +69,23 @@ class PlaybackSkipButton extends StatelessWidget {
           size: 20,
           color: enabled ? Theme.of(context).colorScheme.primary : null,
         );
-        return PlaybackActionButton(
+        if (menuItem || showLabel) {
+          return PlaybackActionButton(
+            key: const ValueKey('playbackSkipSegments'),
+            menuItem: menuItem,
+            menuValue: menuItem
+                ? (enabled
+                      ? '${settings.skipIntroSeconds}s / ${settings.skipOutroSeconds}s'
+                      : '未开启')
+                : null,
+            label: menuItem ? '跳过片头片尾' : '跳过',
+            tooltip: tooltip,
+            icon: icon,
+            onPressed: action,
+          );
+        }
+        return IconButton(
           key: const ValueKey('playbackSkipSegments'),
-          menuItem: menuItem,
-          menuValue: menuItem
-              ? (enabled
-                    ? '${settings.skipIntroSeconds}s / ${settings.skipOutroSeconds}s'
-                    : '未开启')
-              : null,
-          label: menuItem ? '跳过片头片尾' : '跳过',
           tooltip: tooltip,
           icon: icon,
           onPressed: action,

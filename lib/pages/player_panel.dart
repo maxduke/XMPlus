@@ -2569,6 +2569,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
             PlayerShortcut.mode => PlaybackModeButton(
               runtime: _runtime,
               menuItem: menuItem,
+              showLabel: true,
             ),
             PlayerShortcut.speed => PlaybackSpeedControl(
               key: ValueKey((_runtime, track?.id)),
@@ -2586,6 +2587,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
             PlayerShortcut.skip => PlaybackSkipButton(
               runtime: _runtime,
               menuItem: menuItem,
+              showLabel: true,
               onPressed: _skipSegments,
             ),
             PlayerShortcut.sleep => MenuAnchor(
