@@ -83,10 +83,79 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
   late final _position = _positions[widget.runtime.player] ??= _QueuePosition();
   ScrollController? _scroll;
   List<Track> _tracks = const [];
+  int? _browsingPage;
+  String _browsingAlbumId = '';
+  List<Track> _browsingTracks = const [];
   double _rowExtent = 64;
   bool _busy = false;
   bool _confirmClear = false;
   String? _error;
+
+  bool get _isBrowsing {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._isBrowsing.get',
+    );
+    final player = widget.runtime.player;
+    return _browsingPage != null &&
+        _browsingAlbumId.isNotEmpty &&
+        _browsingAlbumId == player.sourceAlbumId &&
+        player.queueSource == 'album';
+  }
+
+  void _exitBrowsing() {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._exitBrowsing',
+    );
+    _browsingPage = null;
+    _browsingAlbumId = '';
+    _browsingTracks = const [];
+  }
+
+  void _returnToLiveQueue() {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._returnToLiveQueue',
+    );
+    if (!_isBrowsing) {
+      _showCurrent();
+      return;
+    }
+    setState(() {
+      AppLog.instance.trace(
+        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._returnToLiveQueue.closure#1',
+      );
+      _exitBrowsing();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppLog.instance.trace(
+        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._returnToLiveQueue.closure#2',
+      );
+      if (mounted) _showCurrent();
+    });
+  }
+
+  Future<void> _playBrowsedTrack(Track track) async {
+    AppLog.instance.trace(
+      'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._playBrowsedTrack',
+    );
+    final player = widget.runtime.player;
+    final client = widget.runtime.client;
+    final albumId = _browsingAlbumId;
+    final page = _browsingPage;
+    await player.playAlbum(
+      albumId,
+      track.id,
+      page: page,
+      track: track,
+      accountIdentity: client.accountAvailable ? client.identity : null,
+    );
+    if (!mounted) return;
+    setState(() {
+      AppLog.instance.trace(
+        'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._playBrowsedTrack.closure#1',
+      );
+      _exitBrowsing();
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -134,6 +203,7 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
       "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._remember",
     );
 
+    if (_isBrowsing) return;
     final scroll = _scroll;
     if (scroll == null || !scroll.hasClients || _tracks.isEmpty) return;
     final row = math.max(0, scroll.offset) / _rowExtent;
@@ -159,6 +229,10 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
       "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._showCurrent",
     );
 
+    if (_isBrowsing) {
+      _returnToLiveQueue();
+      return;
+    }
     final scroll = _scroll, index = widget.runtime.player.cursor;
     if (scroll == null || !scroll.hasClients || index < 0) return;
     final target =
@@ -223,6 +297,7 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
         "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._clear.closure#1",
       );
       _confirmClear = false;
+      _exitBrowsing();
     });
     await _run(widget.runtime.player.clearQueue);
   }
@@ -232,6 +307,7 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
       "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._reverse",
     );
 
+    _exitBrowsing();
     await _run(widget.runtime.player.reverseQueue);
     if (!mounted || _error != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -248,11 +324,16 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
       'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._albumCurrentPage',
     );
     final lastPage = (total / pageSize).ceil().clamp(1, 10000);
-    final pos =
-        widget.runtime.player.current?.officialPosition ??
-        widget.runtime.player.current?.orderNo;
-    if (pos != null && pos > 0) {
-      return ((pos - 1) ~/ pageSize + 1).clamp(1, lastPage);
+    if (_isBrowsing) {
+      return _browsingPage!.clamp(1, lastPage);
+    }
+    if (_tracks.length > pageSize) {
+      final pos =
+          widget.runtime.player.current?.officialPosition ??
+          widget.runtime.player.current?.orderNo;
+      if (pos != null && pos > 0) {
+        return ((pos - 1) ~/ pageSize + 1).clamp(1, lastPage);
+      }
     }
     return (widget.runtime.player.albumPage ?? 1).clamp(1, lastPage);
   }
@@ -286,6 +367,10 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
       pageSize: pageSize,
     );
     if (target == null || !mounted) return;
+    if (target == (player.albumPage ?? 1) && _tracks.length <= pageSize) {
+      if (_isBrowsing) _returnToLiveQueue();
+      return;
+    }
     await _run(() async {
       AppLog.instance.trace(
         'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage.closure#1',
@@ -299,20 +384,25 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
       if (result.tracks.isEmpty) {
         throw const XmlyException('empty_album', '该页暂无声音');
       }
-      await player.playAlbum(
-        albumId,
-        result.tracks.first.id,
-        page: target,
-        track: result.tracks.first,
-        accountIdentity: client.accountAvailable ? client.identity : null,
-      );
+      if (mounted) {
+        setState(() {
+          AppLog.instance.trace(
+            'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage.closure#1.closure#1',
+          );
+          _browsingPage = target;
+          _browsingAlbumId = albumId;
+          _browsingTracks = result.tracks;
+        });
+      }
     });
     if (!mounted || _error != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppLog.instance.trace(
         'lib/pages/player_queue_panel.dart::_PlayerQueuePanelState._jumpAlbumPage.closure#2',
       );
-      if (mounted) _showCurrent();
+      if (mounted && _scroll?.hasClients == true) {
+        _scroll!.jumpTo(0);
+      }
     });
   }
 
@@ -337,6 +427,8 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
 
               final player = widget.runtime.player;
               _tracks = player.queue;
+              final browsing = _isBrowsing;
+              final displayTracks = browsing ? _browsingTracks : _tracks;
               final albumTotal = player.albumTotal ?? 0;
               final albumPageSize = player.albumPageSize ?? xmlyAlbumPageSize;
               final albumLastPage = albumTotal > albumPageSize
@@ -346,9 +438,11 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                   player.queueSource == 'album' &&
                   player.sourceAlbumId.isNotEmpty &&
                   albumLastPage > 1;
-              final countLabel = canJumpAlbumPage && albumTotal > _tracks.length
-                  ? '${_tracks.length}/$albumTotal 集'
-                  : '${_tracks.length} 集';
+              final countLabel = browsing
+                  ? '第 $_browsingPage/$albumLastPage 页 · 共 $albumTotal 集'
+                  : (canJumpAlbumPage && albumTotal > _tracks.length
+                        ? '${_tracks.length}/$albumTotal 集'
+                        : '${_tracks.length} 集');
               return Column(
                 children: [
                   ConstrainedBox(
@@ -460,6 +554,7 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                   key: const ValueKey('reversePlayerQueue'),
                                   onPressed:
                                       _busy ||
+                                          browsing ||
                                           (_tracks.length < 2 &&
                                               player.queueSource != 'album')
                                       ? null
@@ -480,7 +575,15 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                       '选集 · ${_albumCurrentPage(albumTotal, albumPageSize)}/$albumLastPage 页',
                                     ),
                                   ),
-                                if (player.queueSource == 'album' &&
+                                if (browsing)
+                                  TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : _returnToLiveQueue,
+                                    child: const Text('返回当前队列'),
+                                  ),
+                                if (!browsing &&
+                                    player.queueSource == 'album' &&
                                     player.sourceAlbumId.isNotEmpty)
                                   TextButton(
                                     onPressed: _busy
@@ -522,7 +625,7 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                     child: _busy ? const LinearProgressIndicator() : null,
                   ),
                   Expanded(
-                    child: _tracks.isEmpty
+                    child: displayTracks.isEmpty
                         ? const Center(child: Text('队列为空'))
                         : AppScrollbar(
                             controller: _scroll,
@@ -531,13 +634,14 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                               scrollController: _scroll,
                               padding: EdgeInsets.zero,
                               itemExtent: _rowExtent,
-                              itemCount: _tracks.length,
+                              itemCount: displayTracks.length,
                               buildDefaultDragHandles: false,
                               onReorderItem: (from, to) {
                                 AppLog.instance.trace(
                                   "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.build.closure#1.closure#1.closure#4",
                                 );
 
+                                if (_isBrowsing) return;
                                 _run(() {
                                   AppLog.instance.trace(
                                     "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.build.closure#1.closure#1.closure#4.closure#1",
@@ -550,10 +654,23 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                   "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.build.closure#1.closure#1.closure#5",
                                 );
 
-                                final track = _tracks[index];
+                                final track = displayTracks[index];
+                                final isCurrent = browsing
+                                    ? track.id == player.current?.id
+                                    : index == player.cursor;
+                                final rawOrder =
+                                    track.officialPosition ?? track.orderNo;
+                                final episodeLabel =
+                                    rawOrder != null && rawOrder > 0
+                                    ? '$rawOrder'
+                                    : '${((_browsingPage ?? 1) - 1) * albumPageSize + index + 1}';
                                 return ListTile(
-                                  key: ValueKey('queue:$index:${track.id}'),
-                                  selected: index == player.cursor,
+                                  key: ValueKey(
+                                    browsing
+                                        ? 'browse:$_browsingPage:$index:${track.id}'
+                                        : 'queue:$index:${track.id}',
+                                  ),
+                                  selected: isCurrent,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
@@ -567,22 +684,37 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                   minVerticalPadding: 4,
                                   minLeadingWidth: 48,
                                   horizontalTitleGap: 8,
-                                  leading: ReorderableDragStartListener(
-                                    index: index,
-                                    enabled: !_busy,
-                                    child: Tooltip(
-                                      message: '拖动调整顺序',
-                                      child: SizedBox(
-                                        width: 48,
-                                        height: 48,
-                                        child: AppIcon(
-                                          index == player.cursor
-                                              ? Icons.graphic_eq
-                                              : Icons.drag_handle,
+                                  leading: browsing
+                                      ? SizedBox(
+                                          width: 48,
+                                          height: 48,
+                                          child: Center(
+                                            child: isCurrent
+                                                ? const AppIcon(Icons.graphic_eq)
+                                                : Text(
+                                                    episodeLabel,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .bodySmall,
+                                                  ),
+                                          ),
+                                        )
+                                      : ReorderableDragStartListener(
+                                          index: index,
+                                          enabled: !_busy,
+                                          child: Tooltip(
+                                            message: '拖动调整顺序',
+                                            child: SizedBox(
+                                              width: 48,
+                                              height: 48,
+                                              child: AppIcon(
+                                                isCurrent
+                                                    ? Icons.graphic_eq
+                                                    : Icons.drag_handle,
+                                              ),
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                  ),
                                   title: AdaptiveText(
                                     track.title.isEmpty
                                         ? track.id
@@ -609,6 +741,9 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                             AppLog.instance.trace(
                                               "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.build.closure#1.closure#1.closure#5.closure#1.closure#1",
                                             );
+                                            if (browsing) {
+                                              return _playBrowsedTrack(track);
+                                            }
                                             return player.playQueueItem(index);
                                           });
                                         },
@@ -618,8 +753,7 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                       IconButton(
                                         tooltip: '下一集播放',
                                         icon: const AppIcon(Icons.playlist_play),
-                                        onPressed:
-                                            _busy || index == player.cursor
+                                        onPressed: _busy || isCurrent
                                             ? null
                                             : () {
                                                 AppLog.instance.trace(
@@ -633,25 +767,26 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
                                                 });
                                               },
                                       ),
-                                      IconButton(
-                                        tooltip: '移出队列',
-                                        icon: const AppIcon(Icons.close),
-                                        onPressed: _busy
-                                            ? null
-                                            : () {
-                                                AppLog.instance.trace(
-                                                  "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.build.closure#1.closure#1.closure#5.closure#3",
-                                                );
-                                                _run(() {
+                                      if (!browsing)
+                                        IconButton(
+                                          tooltip: '移出队列',
+                                          icon: const AppIcon(Icons.close),
+                                          onPressed: _busy
+                                              ? null
+                                              : () {
                                                   AppLog.instance.trace(
-                                                    "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.build.closure#1.closure#1.closure#5.closure#3.closure#1",
+                                                    "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.build.closure#1.closure#1.closure#5.closure#3",
                                                   );
-                                                  return player.removeQueueItem(
-                                                    index,
-                                                  );
-                                                });
-                                              },
-                                      ),
+                                                  _run(() {
+                                                    AppLog.instance.trace(
+                                                      "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.build.closure#1.closure#1.closure#5.closure#3.closure#1",
+                                                    );
+                                                    return player.removeQueueItem(
+                                                      index,
+                                                    );
+                                                  });
+                                                },
+                                        ),
                                     ],
                                   ),
                                 );

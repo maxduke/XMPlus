@@ -373,6 +373,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
     skipTraversal: true,
   );
   bool _busy = false, _cancelling = false;
+  bool _queueSheetOpen = false;
   double? _dragPosition;
   int? _dragEpoch;
   String? _error;
@@ -1807,6 +1808,20 @@ class _PlayerPanelState extends State<PlayerPanel> {
     );
   }
 
+  static bool _notBottomSheet(Route<dynamic> route) {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_PlayerPanelState._notBottomSheet',
+    );
+    return route is! ModalBottomSheetRoute;
+  }
+
+  void _onQueueSheetClosed() {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_PlayerPanelState._onQueueSheetClosed',
+    );
+    _queueSheetOpen = false;
+  }
+
   void _queue() {
     AppLog.instance.trace(
       "lib/pages/player_panel.dart::_PlayerPanelState._queue",
@@ -1816,6 +1831,11 @@ class _PlayerPanelState extends State<PlayerPanel> {
       _selectPage(3);
       return;
     }
+    if (_queueSheetOpen) {
+      _navigator.popUntil(_notBottomSheet);
+      return;
+    }
+    _queueSheetOpen = true;
     showLocalPanel<void>(
       context: _navigator.context,
       title: '播放列表',
@@ -1830,7 +1850,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
           runtime: _runtime,
         );
       },
-    );
+    ).whenComplete(_onQueueSheetClosed);
   }
 
   Widget _cover(String? url, double size, {bool small = false}) {
