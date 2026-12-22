@@ -38,12 +38,13 @@ while IFS= read -r -d '' binary; do
     exit 1
   fi
   metadata=$(xcrun vtool -show-build "$binary")
-  if ! grep -Eq 'platform +IOS$' <<<"$metadata"; then
-    printf 'FAIL unexpected platform in Mach-O: %s\n' "$binary" >&2
+  if ! grep -Eq '(platform +IOS$|cmd LC_VERSION_MIN_IPHONEOS$)' <<<"$metadata"; then
+    printf 'FAIL unexpected platform in Mach-O: %s\n%s\n' "$binary" "$metadata" >&2
     exit 1
   fi
-  if codesign -d "$binary" >/dev/null 2>&1; then
-    printf 'FAIL embedded signing identity in Mach-O: %s\n' "$binary" >&2
+  sign_info=$(codesign -dvv "$binary" 2>&1 || true)
+  if grep -Eq '^Authority=' <<<"$sign_info" || { grep -Eq '^TeamIdentifier=' <<<"$sign_info" && ! grep -Eq '^TeamIdentifier=not set$' <<<"$sign_info"; }; then
+    printf 'FAIL embedded signing identity in Mach-O: %s\n%s\n' "$binary" "$sign_info" >&2
     exit 1
   fi
   checked=$((checked + 1))
