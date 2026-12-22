@@ -26,8 +26,9 @@ if [[ ! -f "$app/$executable" ]]; then
   exit 1
 fi
 
-if find "$app" \( -iname '*media_kit*' -o -iname 'Mpv.framework' -o -iname 'Avcodec.framework' -o -iname 'Avfilter.framework' -o -iname 'Avformat.framework' \) | grep -q .; then
-  printf 'FAIL unexpected media_kit/FFmpeg framework bundled in %s\n' "$ipa" >&2
+unexpected=$(find "$app" -name '*.framework' \( -iname '*media_kit*' -o -iname 'Mpv.framework' -o -iname 'Avcodec.framework' -o -iname 'Avfilter.framework' -o -iname 'Avformat.framework' -o -iname 'Avutil.framework' -o -iname 'Swresample.framework' -o -iname 'Swscale.framework' \))
+if [[ -n "$unexpected" ]]; then
+  printf 'FAIL unexpected media_kit/FFmpeg framework bundled in %s:\n%s\n' "$ipa" "$unexpected" >&2
   exit 1
 fi
 
