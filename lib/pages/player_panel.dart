@@ -12,6 +12,7 @@ import '../common/widgets/app_header.dart';
 import '../common/widgets/app_icon.dart';
 import '../common/widgets/app_tab_button.dart';
 import '../common/widgets/confirmation_dialog.dart';
+import '../common/widgets/cover_danmaku.dart';
 import '../common/widgets/logged_network_image.dart';
 import '../common/widgets/local_panel.dart';
 import '../common/widgets/playback_action_button.dart';
@@ -810,6 +811,13 @@ class _PlayerPanelState extends State<PlayerPanel> {
         }
       }
     });
+  }
+
+  void _openCommentsTab() {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_PlayerPanelState._openCommentsTab',
+    );
+    _selectPage(2);
   }
 
   void _selectPage(int page) {
@@ -2904,7 +2912,17 @@ class _PlayerPanelState extends State<PlayerPanel> {
                                         if (!compact) ...[
                                           KeyedSubtree(
                                             key: const ValueKey('playerCover'),
-                                            child: _cover(coverUrl, coverSize),
+                                            child: CoverDanmakuOverlay(
+                                              runtime: _runtime,
+                                              track: track,
+                                              playing: player.playing,
+                                              size: coverSize,
+                                              onOpenComments: _openCommentsTab,
+                                              child: _cover(
+                                                coverUrl,
+                                                coverSize,
+                                              ),
+                                            ),
                                           ),
                                           const SizedBox(height: 24),
                                         ],
