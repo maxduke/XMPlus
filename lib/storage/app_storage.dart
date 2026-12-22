@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 import 'package:synchronized/synchronized.dart';
@@ -9,6 +11,8 @@ import 'package:uuid/uuid.dart';
 import 'package:win32/win32.dart' as win;
 
 import '../services/app_log.dart';
+
+part 'state_journal.dart';
 
 class StorageException implements Exception {
   const StorageException(this.code, this.message);
@@ -35,6 +39,7 @@ class AppStorage {
   final RandomAccessFile _lockFile;
   final Lock _writes = Lock();
   Map<String, dynamic> _state;
+  late final _StateJournal _journal;
   bool _closed = false;
   bool _lockClosed = false, _lockUnlocked = false;
 
@@ -97,14 +102,13 @@ class AppStorage {
         }
         final file = File(p.join(canonical, 'state.json'));
         Map<String, dynamic> state;
+        var checkpoint = 0;
         if (await file.exists()) {
           try {
-            if (await file.length() > maxStateBytes)
-              throw const FormatException();
-            final decoded = jsonDecode(await file.readAsString());
-            if (decoded is! Map<String, dynamic>) throw const FormatException();
-            _validate(decoded);
-            state = decoded;
+            final decoded = await _StateJournal.readSnapshot(file);
+            state = decoded.$1;
+            checkpoint = decoded.$2;
+            _validate(state);
           } catch (error, stack) {
             AppLog.instance.write(
               AppLogLevel.error,
@@ -165,7 +169,33 @@ class AppStorage {
             );
           }
         }
-        final storage = AppStorage._(canonical, lock, _freezeMap(state));
+        final storage = AppStorage._(canonical, lock, state);
+        storage._journal = _StateJournal(
+          canonical,
+          checkpoint,
+          await file.exists(),
+        );
+        try {
+          await storage._journal.replay(state);
+          _validate(state);
+          storage._state = _freezeMap(state);
+        } catch (error, stack) {
+          if (error is StorageException) rethrow;
+          AppLog.instance.write(
+            AppLogLevel.error,
+            'storage',
+            'Reading profile journal failed',
+            error: error,
+            stackTrace: stack,
+            promptUser: true,
+          );
+          const replacement = StorageException(
+            'corrupt',
+            '资料日志损坏，请恢复备份或选择其他资料目录',
+          );
+          AppLog.instance.linkError(replacement, error);
+          throw replacement;
+        }
         if ((storage.state['settings'] as Map).containsKey(
           'showRequestFailureBanner',
         )) {
@@ -242,68 +272,41 @@ class AppStorage {
           );
           throw error;
         }
-        final next = jsonDecode(jsonEncode(_state)) as Map<String, dynamic>;
+        final next = _StateJournal.copy(_state) as Map<String, dynamic>;
         update(next);
         final List<int> bytes;
+        final changes = <List<dynamic>>[];
         try {
+          if (next.containsKey(_StateJournal.metadataKey)) {
+            throw const StorageException('corrupt', '资料包含保留字段');
+          }
           _validate(next);
+          _StateJournal.diff(_state, next, const [], changes);
+          if (changes.isEmpty) return;
           bytes = utf8.encode(jsonEncode(next));
         } catch (error, stack) {
-          if (!(error is StorageException && error.code == 'secret_in_state')) {
-            AppLog.instance.write(
-              AppLogLevel.error,
-              'storage',
-              'Encoding profile failed',
-              error: error,
-              stackTrace: stack,
-              promptUser: true,
-            );
-          } else {
-            AppLog.instance.write(
-              AppLogLevel.warning,
-              'storage',
-              'Rejected credentials in profile data',
-              error: error,
-              stackTrace: stack,
-            );
-          }
+          AppLog.instance.write(
+            error is StorageException && error.code == 'secret_in_state'
+                ? AppLogLevel.warning
+                : AppLogLevel.error,
+            'storage',
+            'Encoding profile failed',
+            error: error,
+            stackTrace: stack,
+            promptUser:
+                !(error is StorageException && error.code == 'secret_in_state'),
+          );
           rethrow;
         }
         if (bytes.length > maxStateBytes) {
           throw const StorageException('too_large', '资料超过大小限制，未保存更改');
         }
-        final temporary = File(
-          p.join(directory, 'state.${const Uuid().v4()}.tmp'),
-        );
         try {
-          final output = await temporary.open(mode: FileMode.writeOnly);
-          var writeFailed = false;
-          try {
-            await output.writeFrom(bytes);
-            await output.flush();
-          } catch (_) {
-            writeFailed = true;
-            rethrow;
-          } finally {
-            try {
-              await output.close();
-            } catch (error, stack) {
-              if (!writeFailed) rethrow;
-              AppLog.instance.write(
-                AppLogLevel.error,
-                'storage',
-                'Closing failed profile write failed',
-                error: error,
-                stackTrace: stack,
-                promptUser: true,
-              );
-            }
-          }
-          await _replaceFile(temporary.path, p.join(directory, 'state.json'));
-          _state = _freezeMap(next);
-        } on StorageException {
-          rethrow;
+          final frozen = _freezeMap(next);
+          await _journal.commit(next, bytes, changes);
+          _state = frozen;
         } catch (error, stack) {
+          if (error is StorageException) rethrow;
           AppLog.instance.write(
             AppLogLevel.error,
             'storage',
@@ -318,19 +321,6 @@ class AppStorage {
           );
           AppLog.instance.linkError(replacement, error);
           throw replacement;
-        } finally {
-          // A failed recovery leaves the backup intact, never delete that file.
-          try {
-            if (await temporary.exists()) await temporary.delete();
-          } on FileSystemException catch (error, stack) {
-            AppLog.instance.write(
-              AppLogLevel.warning,
-              'storage',
-              'Removing uncommitted profile file failed',
-              error: error,
-              stackTrace: stack,
-            );
-          }
         }
       });
     });

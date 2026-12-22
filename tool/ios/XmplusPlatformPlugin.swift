@@ -1,5 +1,16 @@
 final class XmplusPlatformPlugin: NSObject, FlutterPlugin {
   private static let channelName = "teikengstudio.xmplus/platform"
+  private static let hashChannelName = "teikengstudio.xmplus/hash"
+
+  private let hashLock = NSLock()
+  private var hashJobs: [String: Bool] = [:]
+  private let hashQueue: OperationQueue = {
+    let queue = OperationQueue()
+    queue.name = "teikengstudio.xmplus.hash"
+    queue.qualityOfService = .userInitiated
+    queue.maxConcurrentOperationCount = 2
+    return queue
+  }()
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
@@ -8,6 +19,14 @@ final class XmplusPlatformPlugin: NSObject, FlutterPlugin {
     )
     let instance = XmplusPlatformPlugin()
     registrar.addMethodCallDelegate(instance, channel: channel)
+
+    let hashChannel = FlutterMethodChannel(
+      name: hashChannelName,
+      binaryMessenger: registrar.messenger()
+    )
+    hashChannel.setMethodCallHandler { call, result in
+      instance.handleHash(call, result: result)
+    }
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -210,6 +229,126 @@ final class XmplusPlatformPlugin: NSObject, FlutterPlugin {
           }
         }
         presenter.present(controller, animated: true)
+      }
+    }
+  }
+
+  private func isHashCancelled(_ id: String) -> Bool {
+    hashLock.lock()
+    defer { hashLock.unlock() }
+    return hashJobs[id] ?? true
+  }
+
+  private func handleHash(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard let args = call.arguments as? [String: Any],
+          let id = args["id"] as? String else {
+      result(FlutterError(code: "media_hash", message: "Missing hash job ID", details: nil))
+      return
+    }
+    if call.method == "cancel" {
+      hashLock.lock()
+      if hashJobs[id] != nil {
+        hashJobs[id] = true
+      }
+      hashLock.unlock()
+      result(nil)
+      return
+    }
+    guard call.method == "file" || call.method == "bytes" else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+
+    hashLock.lock()
+    hashJobs[id] = false
+    hashLock.unlock()
+
+    let method = call.method
+    let path = args["path"] as? String
+    let typedBytes = args["bytes"] as? FlutterStandardTypedData
+
+    hashQueue.addOperation { [weak self] in
+      guard let self else {
+        DispatchQueue.main.async {
+          result(FlutterError(code: "media_hash", message: "Hash cancelled", details: nil))
+        }
+        return
+      }
+      defer {
+        self.hashLock.lock()
+        self.hashJobs.removeValue(forKey: id)
+        self.hashLock.unlock()
+      }
+      let finishError: (String) -> Void = { message in
+        DispatchQueue.main.async {
+          result(FlutterError(code: "media_hash", message: message, details: nil))
+        }
+      }
+      do {
+        if self.isHashCancelled(id) {
+          finishError("Hash cancelled")
+          return
+        }
+        if method == "file" {
+          guard let path, path.hasPrefix("/") else {
+            finishError("Hash source must be a file")
+            return
+          }
+          var isDir: ObjCBool = false
+          guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir),
+                !isDir.boolValue else {
+            finishError("Hash source must be a file")
+            return
+          }
+          let input = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+          defer { try? input.close() }
+          var hasher = SHA256()
+          let chunkSize = 64 * 1024
+          var cancelled = false
+          while true {
+            if self.isHashCancelled(id) {
+              cancelled = true
+              break
+            }
+            let chunk: Data? = try autoreleasepool {
+              try input.read(upToCount: chunkSize)
+            }
+            guard let data = chunk, !data.isEmpty else {
+              break
+            }
+            hasher.update(data: data)
+          }
+          if cancelled || self.isHashCancelled(id) {
+            finishError("Hash cancelled")
+            return
+          }
+          let digest = hasher.finalize()
+          let value = digest.map { String(format: "%02x", $0) }.joined()
+          DispatchQueue.main.async {
+            result(value)
+          }
+        } else {
+          guard let typedBytes else {
+            finishError("Missing hash bytes")
+            return
+          }
+          let data = typedBytes.data
+          guard data.count <= 1024 * 1024 else {
+            finishError("Hash block exceeds one MiB")
+            return
+          }
+          if self.isHashCancelled(id) {
+            finishError("Hash cancelled")
+            return
+          }
+          let digest = SHA256.hash(data: data)
+          let value = digest.map { String(format: "%02x", $0) }.joined()
+          DispatchQueue.main.async {
+            result(value)
+          }
+        }
+      } catch {
+        finishError(error.localizedDescription)
       }
     }
   }

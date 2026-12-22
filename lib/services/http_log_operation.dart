@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:dio/dio.dart';
+
 import '../models/xmly_models.dart';
 import 'app_log.dart';
 import 'network_retry.dart';
 
 /// An awaited operation owns retries and authorization refreshes. Only its
-/// terminal failure is reported; attempt bodies remain in the local log.
+/// terminal failure is reported, with the retained attempts as raw attachments.
 class HttpLogOperation {
   HttpLogOperation._(this.name) {
     AppLog.instance.trace(
@@ -18,6 +20,7 @@ class HttpLogOperation {
   static const _retainedFailures = 8;
   final String name;
   final _failures = ListQueue<Map<String, Object?>>();
+  final _exchanges = ListQueue<String?>();
   int _attemptCount = 0, _failureCount = 0;
   bool _active = true, _reported = false;
   bool _promptUser = true;
@@ -58,6 +61,7 @@ class HttpLogOperation {
         } finally {
           operation._active = false;
           operation._failures.clear();
+          operation._exchanges.clear();
         }
       }, zoneValues: {_key: operation});
     });
@@ -77,6 +81,7 @@ class HttpLogOperation {
     required bool promptUser,
     int? status,
     int? apiCode,
+    String? exchange,
   }) {
     AppLog.instance.trace(
       'lib/services/http_log_operation.dart::HttpLogOperation.failedAttempt',
@@ -84,12 +89,20 @@ class HttpLogOperation {
     if (!_active) return;
     _failureCount++;
     _promptUser = promptUser;
-    if (_failures.length == _retainedFailures) _failures.removeFirst();
+    if (_failures.length == _retainedFailures) {
+      _failures.removeFirst();
+      _exchanges.removeFirst();
+    }
+    _exchanges.add(exchange);
     _failures.add(
       Map.unmodifiable({
         'attempt': attempt,
         'kind': kind,
         'exceptionType': '${error.runtimeType}',
+        if (error is DioException) ...{
+          'dioType': error.type.name,
+          if (error.error != null) 'causeType': '${error.error.runtimeType}',
+        },
         'expectedTransport':
             (kind == 'transport' || kind == 'timeout') &&
             expectedTransportFailure(error),
@@ -144,7 +157,7 @@ class HttpLogOperation {
     final paidContent = error is XmlyException && error.code == 'paid_content';
     final expectedNetwork =
         error is XmlyException &&
-        error.code == 'network' &&
+        const {'network', 'uncertain', 'network_error'}.contains(error.code) &&
         _failureCount == _failures.length &&
         _failures.every((failure) {
           AppLog.instance.trace(
@@ -167,6 +180,7 @@ class HttpLogOperation {
             'omittedFailures': _failureCount - _failures.length,
         },
       },
+      httpExchanges: _exchanges.whereType<String>().toList(growable: false),
       error: error,
       stackTrace: stack,
       networkError: kind == 'transport' || kind == 'timeout',

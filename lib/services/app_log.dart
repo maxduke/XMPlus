@@ -57,6 +57,8 @@ class AppLog {
   Future<void> _work = Future<void>.value();
   Timer? _timer;
   final _pending = ListQueue<_LogLine>();
+  final _recent = ListQueue<Uint8List>();
+  int _recentBytes = 0;
   int _pendingBytes = 0, _sequence = 0, _committedLength = 0;
   int _sequenceRebase = 0;
   int _missingRecords = 0, _missingBytes = 0;
@@ -404,6 +406,7 @@ class AppLog {
     bool promptUser = false,
     bool localOnly = false,
     String? requestId,
+    List<String> httpExchanges = const [],
   }) {
     if (_inside || _closed) return;
     localOnly = localOnly || isLocalOnly;
@@ -429,6 +432,13 @@ class AppLog {
       _pending.add(_LogLine(values['sequence'] as int, bytes));
       _pendingBytes += bytes.length;
       _boundTail();
+      if (!localOnly && category != 'method') {
+        _recent.add(bytes);
+        _recentBytes += bytes.length;
+        while (_recentBytes > recordBytesLimit && _recent.length > 1) {
+          _recentBytes -= _recent.removeFirst().length;
+        }
+      }
       final scope = _currentErrorScope;
       if (!localOnly &&
           error != null &&
@@ -446,6 +456,7 @@ class AppLog {
               error: error,
               stackTrace: stackTrace,
               errorScopeId: scope?.id,
+              httpExchanges: List.unmodifiable(httpExchanges),
             ),
           );
           if (result is Future<void>)
@@ -462,6 +473,15 @@ class AppLog {
     } finally {
       _inside = false;
     }
+  }
+
+  /// Telemetry-eligible records only; private local-only operations stay local.
+  Uint8List recentLog() {
+    final bytes = BytesBuilder(copy: false);
+    for (final line in _recent) {
+      bytes.add(line);
+    }
+    return bytes.takeBytes();
   }
 
   void _scheduleFlush() {
@@ -1005,6 +1025,10 @@ class AppLog {
   static Object? redact(Object? value) =>
       _redact(value, HashSet<Object>.identity());
 
+  /// Keep raw body whitespace and encoding intact except for Cookie values.
+  static String redactRaw(String text) =>
+      _cleanText(text, HashSet<Object>.identity(), preserveJson: true);
+
   static bool _cookieKey(String key) {
     final lower = key.toLowerCase();
     return lower == 'cookie' || lower == 'cookie2' || lower == 'set-cookie';
@@ -1034,9 +1058,13 @@ class AppLog {
     return _cleanText('$value', visiting);
   }
 
-  static String _cleanText(String text, Set<Object> visiting) {
+  static String _cleanText(
+    String text,
+    Set<Object> visiting, {
+    bool preserveJson = false,
+  }) {
     final trimmed = text.trimLeft();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    if (!preserveJson && (trimmed.startsWith('{') || trimmed.startsWith('['))) {
       try {
         return jsonEncode(_redact(jsonDecode(text), visiting));
       } on FormatException {
@@ -1062,7 +1090,11 @@ class AppLog {
               final decoded = Uri.decodeQueryComponent(
                 part.substring(split + 1),
               );
-              final cleaned = _cleanText(decoded, visiting);
+              final cleaned = _cleanText(
+                decoded,
+                visiting,
+                preserveJson: preserveJson,
+              );
               if (cleaned != decoded) {
                 return '${part.substring(0, split + 1)}${Uri.encodeQueryComponent(cleaned)}';
               }
@@ -1203,10 +1235,14 @@ class AppLogRecord {
     this.error,
     this.stackTrace,
     this.errorScopeId,
+    this.httpExchanges = const [],
   });
   final AppLogLevel level;
   final Map<String, Object?> values;
   final bool networkError;
+
+  /// Cookie-cleaned raw exchanges kept outside the bounded log/context JSON.
+  final List<String> httpExchanges;
 
   /// Transient original identity for captureException. Never persisted or
   /// retained by AppLog; the reporter must apply beforeSend Cookie cleaning.

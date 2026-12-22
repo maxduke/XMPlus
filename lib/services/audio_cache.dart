@@ -5,7 +5,6 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:synchronized/synchronized.dart';
 
@@ -13,6 +12,7 @@ import '../api/xmly_client.dart';
 import '../models/xmly_models.dart';
 import 'app_log.dart';
 import 'file_paths.dart';
+import 'media_hash.dart';
 import 'network_retry.dart';
 import 'http_log_attempt.dart';
 
@@ -289,8 +289,7 @@ class AudioCache {
       final file = _block(index);
       if (await file.exists() &&
           await file.length() == _blockLength(index) &&
-          (await sha256.bind(file.openRead()).single).toString() ==
-              entry.value) {
+          await MediaHash.file(file.path) == entry.value) {
         _blocks[index] = entry.value as String;
       }
     }
@@ -1206,8 +1205,10 @@ class AudioCache {
         );
         return data;
       };
+      final digest = await MediaHash.bytes(data);
+      _checkProducer(epoch);
       if (verifyOnly) {
-        if (_blocks[index] != sha256.convert(data).toString()) {
+        if (_blocks[index] != digest) {
           await _reset();
           throw const XmlyException('cache_source_changed', '音频来源已变化');
         }
@@ -1216,8 +1217,7 @@ class AudioCache {
       if (index == 0) {
         _format = _sniff(data);
         final oldHash = _blocks[0];
-        if (oldHash != null && oldHash != sha256.convert(data).toString())
-          await _reset();
+        if (oldHash != null && oldHash != digest) await _reset();
         // Without a strong validator, verify every retained block before
         // releasing readers. Matching block zero alone cannot prove that a
         // previously cached later range still belongs to the same audio.
@@ -1243,7 +1243,7 @@ class AudioCache {
       }
       _checkProducer(epoch);
       _audio.rememberFinalUri(result.finalUri);
-      await _commitBlock(index, data);
+      await _commitBlock(index, data, digest);
     } on XmlyException catch (error) {
       if (error.code == 'invalid_media' || error.code == 'cache_range')
         _audio.invalidateCachedUri();
@@ -1253,7 +1253,7 @@ class AudioCache {
     }
   }
 
-  Future<void> _commitBlock(int index, List<int> bytes) {
+  Future<void> _commitBlock(int index, List<int> bytes, String digest) {
     AppLog.instance.trace(
       "lib/services/audio_cache.dart::AudioCache._commitBlock",
     );
@@ -1267,7 +1267,6 @@ class AudioCache {
       final target = _block(index);
       if (await target.exists()) await target.delete();
       await temporary.rename(target.path);
-      final digest = sha256.convert(bytes).toString();
       await _save(index: index, digest: digest);
       _blocks[index] = digest;
       _progress(bytes.length);
@@ -1445,8 +1444,7 @@ class AudioCache {
       );
 
       final temporary = _part(index);
-      final digest = (await sha256.bind(temporary.openRead()).single)
-          .toString();
+      final digest = await MediaHash.file(temporary.path);
       final target = _block(index);
       if (await target.exists()) await target.delete();
       await temporary.rename(target.path);

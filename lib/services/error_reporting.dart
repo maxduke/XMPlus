@@ -320,6 +320,24 @@ Future<void> _record(AppLogRecord record) async {
     final error = record.error;
     final hint = Hint.withMap({'xmplus.diagnostics': diagnostics});
     if (error != null) {
+      if (record.httpExchanges.isNotEmpty) {
+        for (var i = 0; i < record.httpExchanges.length; i++) {
+          hint.attachments.add(
+            SentryAttachment.fromIntList(
+              utf8.encode(record.httpExchanges[i]),
+              'http-attempt-${i + 1}.json',
+              contentType: 'application/json',
+            ),
+          );
+        }
+        hint.attachments.add(
+          SentryAttachment.fromUint8List(
+            AppLog.instance.recentLog(),
+            'recent-logs.jsonl',
+            contentType: 'application/x-ndjson',
+          ),
+        );
+      }
       await Sentry.captureException(
         error,
         stackTrace: record.stackTrace,
