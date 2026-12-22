@@ -585,7 +585,7 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
               if (Platform.isIOS)
                 const Padding(
                   padding: EdgeInsets.only(top: 16),
-                  child: Text('iOS 当前版本仅支持保留原格式下载'),
+                  child: Text('iOS 支持保留原格式（M4A 可写标签和封面）或输出 M4A'),
                 )
               else if (Platform.isAndroid)
                 const Padding(

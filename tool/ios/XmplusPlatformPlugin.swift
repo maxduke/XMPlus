@@ -3,6 +3,7 @@ final class XmplusPlatformPlugin: NSObject, FlutterPlugin {
   private static let hashChannelName = "teikengstudio.xmplus/hash"
 
   private var audioHandler: IosAudioHandler?
+  private var mediaHandler: IosMediaHandler?
 
   private let hashLock = NSLock()
   private var hashJobs: [String: Bool] = [:]
@@ -31,6 +32,7 @@ final class XmplusPlatformPlugin: NSObject, FlutterPlugin {
     }
 
     instance.audioHandler = IosAudioHandler(messenger: registrar.messenger())
+    instance.mediaHandler = IosMediaHandler(messenger: registrar.messenger())
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {

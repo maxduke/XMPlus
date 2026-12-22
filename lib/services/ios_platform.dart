@@ -11,6 +11,7 @@ import 'app_log.dart';
 /// iOS platform operations bridged to native UIKit/Foundation APIs.
 class IosPlatform {
   static const _channel = MethodChannel('teikengstudio.xmplus/platform');
+  static const _mediaChannel = MethodChannel('teikengstudio.xmplus/media');
 
   static Future<Uri?> exportLogSnapshot(LogSnapshot snapshot, String fileName) {
     AppLog.instance.trace(
@@ -201,5 +202,54 @@ class IosPlatform {
       'lib/services/ios_platform.dart::IosPlatform.openAudioFile',
     );
     return _invoke<void>('openAudioFile', {'path': path});
+  }
+
+  static Future<Map<String, dynamic>> probeAudio(String path) async {
+    AppLog.instance.trace(
+      'lib/services/ios_platform.dart::IosPlatform.probeAudio',
+    );
+    final raw = await _mediaChannel.invokeMethod<Object?>('probe', {
+      'path': path,
+    });
+    if (raw is! Map) {
+      throw const FormatException('无法识别本机音频');
+    }
+    final result = <String, dynamic>{};
+    for (final entry in raw.entries) {
+      final key = entry.key;
+      if (key is! String) continue;
+      final value = entry.value;
+      if (value is Map) {
+        result[key] = Map<String, dynamic>.from(value);
+      } else if (value is List) {
+        final items = <dynamic>[];
+        for (final item in value) {
+          items.add(item is Map ? Map<String, dynamic>.from(item) : item);
+        }
+        result[key] = items;
+      } else {
+        result[key] = value;
+      }
+    }
+    return result;
+  }
+
+  static Future<void> exportM4a({
+    required String sourcePath,
+    required String targetPath,
+    required Map<String, String> tags,
+    bool passthrough = false,
+    String? coverPath,
+  }) async {
+    AppLog.instance.trace(
+      'lib/services/ios_platform.dart::IosPlatform.exportM4a',
+    );
+    await _mediaChannel.invokeMethod<void>('exportM4a', {
+      'sourcePath': sourcePath,
+      'targetPath': targetPath,
+      'tags': tags,
+      'passthrough': passthrough,
+      if (coverPath != null) 'coverPath': coverPath,
+    });
   }
 }

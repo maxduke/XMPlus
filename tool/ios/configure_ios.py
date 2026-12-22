@@ -13,6 +13,7 @@ IOS_DIR = ROOT / 'ios'
 RUNNER_DIR = IOS_DIR / 'Runner'
 SWIFT_PLUGIN = Path(__file__).resolve().with_name('XmplusPlatformPlugin.swift')
 AUDIO_PLUGIN = Path(__file__).resolve().with_name('IosAudioHandler.swift')
+MEDIA_PLUGIN = Path(__file__).resolve().with_name('IosMediaHandler.swift')
 
 
 def patch_app_delegate() -> None:
@@ -22,6 +23,7 @@ def patch_app_delegate() -> None:
     source = app_delegate.read_text(encoding='utf-8')
     plugin_code = SWIFT_PLUGIN.read_text(encoding='utf-8')
     audio_code = AUDIO_PLUGIN.read_text(encoding='utf-8')
+    media_code = MEDIA_PLUGIN.read_text(encoding='utf-8')
 
     if 'XmplusPlatformPlugin' in source:
         return
@@ -48,6 +50,8 @@ def patch_app_delegate() -> None:
     else:
         raise SystemExit('Could not find GeneratedPluginRegistrant.register call in AppDelegate.swift')
 
+    if 'import AudioToolbox' not in source:
+        source = 'import AudioToolbox\n' + source
     if 'import AVFoundation' not in source:
         source = 'import AVFoundation\n' + source
     if 'import CryptoKit' not in source:
@@ -57,7 +61,16 @@ def patch_app_delegate() -> None:
     if 'import Flutter' not in source:
         source = 'import Flutter\n' + source
 
-    source = source.rstrip() + '\n\n' + plugin_code.strip() + '\n\n' + audio_code.strip() + '\n'
+    source = (
+        source.rstrip()
+        + '\n\n'
+        + plugin_code.strip()
+        + '\n\n'
+        + audio_code.strip()
+        + '\n\n'
+        + media_code.strip()
+        + '\n'
+    )
     app_delegate.write_text(source, encoding='utf-8')
 
 
