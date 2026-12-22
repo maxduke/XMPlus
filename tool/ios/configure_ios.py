@@ -6,6 +6,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -231,7 +232,26 @@ def generate_app_icons() -> None:
         )
 
 
+def strip_media_kit_libs_audio() -> None:
+    pubspec = ROOT / 'pubspec.yaml'
+    text = pubspec.read_bytes().decode('utf-8')
+    updated, count = re.subn(
+        r'^[ \t]*media_kit_libs_audio:[ \t]*[^\r\n]*\r?\n',
+        '',
+        text,
+        flags=re.M,
+    )
+    if count == 0:
+        print('media_kit_libs_audio not present in pubspec.yaml; nothing to strip.')
+        return
+    pubspec.write_bytes(updated.encode('utf-8'))
+    print(f'Stripped {count} media_kit_libs_audio entry from pubspec.yaml for iOS build.')
+
+
 def main() -> None:
+    if '--strip-media-kit' in sys.argv[1:]:
+        strip_media_kit_libs_audio()
+        return
     if not IOS_DIR.is_dir():
         raise SystemExit(f'Missing generated {IOS_DIR} directory')
     deployment_target = detect_min_ios_target()

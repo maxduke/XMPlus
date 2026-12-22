@@ -26,6 +26,11 @@ if [[ ! -f "$app/$executable" ]]; then
   exit 1
 fi
 
+if find "$app" \( -iname '*media_kit*' -o -iname 'Mpv.framework' -o -iname 'Avcodec.framework' -o -iname 'Avfilter.framework' -o -iname 'Avformat.framework' \) | grep -q .; then
+  printf 'FAIL unexpected media_kit/FFmpeg framework bundled in %s\n' "$ipa" >&2
+  exit 1
+fi
+
 checked=0
 while IFS= read -r -d '' binary; do
   description=$(/usr/bin/file -b "$binary")
