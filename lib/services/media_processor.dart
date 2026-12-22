@@ -1271,7 +1271,7 @@ class MediaProcessor {
               'track': task.track.toJson(),
               'media': media,
               'tags': tags,
-              'iosNative': 2,
+              'iosNative': 3,
               if (tagging && useNativeExport) 'metadataEncoding': 1,
               'source': sourceDigest,
             }),
@@ -1621,14 +1621,28 @@ class MediaProcessor {
             bytes[0] == 255 &&
             bytes[1] == 216 &&
             bytes[2] == 255;
-        if (!png && !jpeg) throw const FormatException('Invalid cover image');
+        final webp =
+            Platform.isIOS &&
+            bytes.length >= 12 &&
+            bytes[0] == 82 &&
+            bytes[1] == 73 &&
+            bytes[2] == 70 &&
+            bytes[3] == 70 &&
+            bytes[8] == 87 &&
+            bytes[9] == 69 &&
+            bytes[10] == 66 &&
+            bytes[11] == 80;
+        if (!png && !jpeg && !webp) {
+          throw const FormatException('Invalid cover image');
+        }
         diagnostic
           ..responseByteCount = bytes.length
           ..succeeded();
         // The network attempt is complete; local file failures are not HTTP errors.
         diagnostic = null;
         await checkpoint?.call();
-        final file = File(p.join(directory, png ? 'cover.png' : 'cover.jpg'));
+        final ext = png ? 'png' : jpeg ? 'jpg' : 'webp';
+        final file = File(p.join(directory, 'cover.$ext'));
         await file.writeAsBytes(bytes, flush: true);
         return file.path;
       } catch (error, stack) {

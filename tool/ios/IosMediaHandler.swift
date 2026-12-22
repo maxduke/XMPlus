@@ -158,7 +158,10 @@ final class IosMediaHandler: NSObject {
     ]
   }
 
-  private func buildMetadata(tags: [String: String], coverPath: String?) -> [AVMetadataItem] {
+  private func buildMetadata(
+    tags: [String: String],
+    coverPath: String?
+  ) -> (items: [AVMetadataItem], hasCover: Bool) {
     let mapping: [String: AVMetadataIdentifier] = [
       "title": .commonIdentifierTitle,
       "album": .commonIdentifierAlbumName,
@@ -170,6 +173,7 @@ final class IosMediaHandler: NSObject {
       "date": .iTunesMetadataReleaseDate,
     ]
     var items: [AVMetadataItem] = []
+    var hasCover = false
     for (key, value) in tags {
       guard let identifier = mapping[key], !value.isEmpty else {
         continue
@@ -204,13 +208,24 @@ final class IosMediaHandler: NSObject {
       }
       if let (data, dataType) = artwork {
         let item = AVMutableMetadataItem()
-        item.identifier = .commonIdentifierArtwork
+        item.keySpace = .iTunes
+        item.key = AVMetadataKey.iTunesMetadataKeyCoverArt.rawValue as NSString
         item.dataType = dataType
         item.value = data as NSData
         items.append(item)
+        hasCover = true
       }
     }
-    return items
+    return (items, hasCover)
+  }
+
+  private func hasArtwork(at url: URL) -> Bool {
+    let asset = AVURLAsset(url: url)
+    let items = asset.metadata(forFormat: .iTunesMetadata)
+    return items.contains { item in
+      item.identifier == .iTunesMetadataCoverArt ||
+        item.commonKey == .commonKeyArtwork
+    }
   }
 
   private func runExport(
@@ -250,7 +265,9 @@ final class IosMediaHandler: NSObject {
     respond: @escaping FlutterResult
   ) {
     let asset = AVURLAsset(url: source)
-    let metadata = buildMetadata(tags: tags, coverPath: coverPath)
+    let built = buildMetadata(tags: tags, coverPath: coverPath)
+    let metadata = built.items
+    let hasCover = built.hasCover
     if passthrough {
       runExport(
         asset: asset,
@@ -258,7 +275,7 @@ final class IosMediaHandler: NSObject {
         preset: AVAssetExportPresetPassthrough,
         metadata: metadata
       ) { ok, _ in
-        if ok {
+        if ok && (!hasCover || self.hasArtwork(at: output)) {
           respond(nil)
           return
         }
