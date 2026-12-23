@@ -195,7 +195,9 @@ ThemeData getThemeData({
 }) {
   AppLog.instance.trace("lib/common/theme.dart::getThemeData");
 
-  const fontFamily = 'HarmonyOS Sans SC';
+  final fontFamily = defaultTargetPlatform == TargetPlatform.iOS
+      ? null
+      : 'HarmonyOS Sans SC';
   final dark = brightness == Brightness.dark;
   final isOled = brightness == Brightness.dark && oledBlack;
   var colorScheme = ColorScheme.fromSeed(

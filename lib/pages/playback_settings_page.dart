@@ -871,6 +871,10 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
     AppLog.instance.trace(
       "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number",
     );
+    final current = (int.tryParse(_integerDrafts[key] ?? '') ?? value).clamp(
+      min,
+      max,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: Column(
@@ -888,13 +892,16 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
               IconButton(
                 tooltip: '$title减少 1 秒',
                 icon: const AppIcon(Icons.remove_rounded),
-                onPressed: _busy || value <= min
+                onPressed: _busy || current <= min
                     ? null
                     : () {
                         AppLog.instance.trace(
                           "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#1",
                         );
-                        _save(key, value - 1);
+                        final next = current - 1;
+                        _integerDrafts[key] = '$next';
+                        _integerDraftRevision++;
+                        _save(key, next);
                       },
               ),
               Expanded(
@@ -955,13 +962,16 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
               IconButton(
                 tooltip: '$title增加 1 秒',
                 icon: const AppIcon(Icons.add_rounded),
-                onPressed: _busy || value >= max
+                onPressed: _busy || current >= max
                     ? null
                     : () {
                         AppLog.instance.trace(
                           "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#5",
                         );
-                        _save(key, value + 1);
+                        final next = current + 1;
+                        _integerDrafts[key] = '$next';
+                        _integerDraftRevision++;
+                        _save(key, next);
                       },
               ),
             ],
@@ -1304,7 +1314,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      _slider('speed', '播放倍速', resolved.speed, 0.5, 3, 25, (
+                      _slider('speed', '播放倍速', resolved.speed, 0.5, 3, 50, (
                         value,
                       ) {
                         AppLog.instance.trace(

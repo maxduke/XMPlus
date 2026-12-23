@@ -43,13 +43,14 @@ Future<void> main(List<String> arguments) async {
     LicenseRegistry.addLicense(() async* {
       AppLog.instance.trace("lib/main.dart::main.closure#1.closure#1");
 
-      for (final entry in const {
+      for (final entry in {
         'XMPlus': 'LICENSE',
         'XMPlus — 版权与来源': 'NOTICE',
         'PiliPlus': 'windows/LICENSE.PiliPlus',
         'Android 原生音频组件': 'licenses/android/THIRD-PARTY-NOTICES.txt',
         'FFmpeg / FFprobe 与 LAME': 'licenses/media/THIRD-PARTY-NOTICES.txt',
-        'HarmonyOS Sans': 'licenses/fonts/HarmonyOS_Sans_SC_LICENSE.txt',
+        if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)
+          'HarmonyOS Sans': 'licenses/fonts/HarmonyOS_Sans_SC_LICENSE.txt',
         'Lucide Icons': 'assets/icons/LICENSE.lucide',
       }.entries) {
         yield LicenseEntryWithLineBreaks([

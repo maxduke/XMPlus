@@ -26,6 +26,7 @@ import 'player_service.dart';
 import 'system_media_service.dart';
 import 'app_log.dart';
 import 'file_paths.dart';
+import 'ios_audio_driver.dart';
 import 'ios_platform.dart';
 
 class AppRuntime extends ChangeNotifier {
@@ -149,6 +150,7 @@ class AppRuntime extends ChangeNotifier {
       downloads: downloads,
       pipeline: pipeline,
       anonymous: anonymous,
+      driver: Platform.isIOS ? IosAudioDriver() : null,
       prepareDownload: (tracks, {String? accountIdentity}) {
         AppLog.instance.trace(
           "lib/services/app_runtime.dart::AppRuntime.new.closure#6",

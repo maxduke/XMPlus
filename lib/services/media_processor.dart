@@ -12,6 +12,7 @@ import '../models/xmly_models.dart';
 import 'download_paths.dart';
 import 'file_paths.dart';
 import 'android_platform.dart';
+import 'ios_platform.dart';
 import 'media_hash.dart';
 import 'app_log.dart';
 
@@ -314,7 +315,12 @@ class MediaProcessor {
 
     await checkpoint?.call();
     if (Platform.isIOS) {
-      return _processIosOriginal(sourcePath, task, checkpoint);
+      return _processIosOriginal(
+        sourcePath,
+        task,
+        checkpoint,
+        verifiedSourceDigest,
+      );
     }
     final source = await _localFile(sourcePath);
     await checkTools(checkpoint: checkpoint);
@@ -1169,6 +1175,7 @@ class MediaProcessor {
     String sourcePath,
     DownloadTask task,
     Future<void> Function()? checkpoint,
+    String? verifiedSourceDigest,
   ) async {
     AppLog.instance.trace(
       "lib/services/media_processor.dart::MediaProcessor._processIosOriginal",
@@ -1178,19 +1185,67 @@ class MediaProcessor {
     final media = xmlyMap(task.settings['media']);
     final tags = xmlyMap(task.settings['tags']);
     final format = media['format'] ?? 'original';
-    if (format != 'original') {
-      throw const XmlyException('media_format', 'iOS 当前版本仅支持保留原格式下载');
+    if (format != 'original' && format != 'm4a') {
+      throw const XmlyException('media_format', 'iOS 当前仅支持保留原格式或 M4A 输出');
     }
+    Map<String, dynamic> input;
+    String probedExtension;
+    double probedDuration = 0;
+    try {
+      input = await IosPlatform.probeAudio(source);
+      final detected = input['extension'];
+      if (detected is! String || detected.isEmpty) {
+        throw const FormatException('无法识别本机音频格式');
+      }
+      probedExtension = detected;
+      probedDuration = _duration(input);
+      final expectedDuration = task.track.duration;
+      if (expectedDuration > 0 &&
+          expectedDuration - probedDuration >
+              math.max(5.0, expectedDuration * 0.05)) {
+        throw const XmlyException(
+          'media_incomplete',
+          '音频时长明显短于标注时长，请重新获取音频；已有扣时收据保留',
+        );
+      }
+    } on XmlyException {
+      rethrow;
+    } catch (error, stack) {
+      final fallbackExt = await _iosExtension(source);
+      if (fallbackExt == 'ogg' && format == 'original') {
+        input = const <String, dynamic>{};
+        probedExtension = 'ogg';
+      } else {
+        AppLog.instance.write(
+          AppLogLevel.warning,
+          'media',
+          'iOS 原生探测音频失败',
+          error: error,
+          stackTrace: stack,
+        );
+        throw const XmlyException('media_probe', '无法识别本机音频，请重新获取');
+      }
+    }
+
+    final tagging = _boolean(tags, 'enabled', true);
+    final coverEnabled = tagging && _boolean(tags, 'cover', false);
+    final extension = format == 'm4a' ? 'm4a' : probedExtension;
+    final useNativeExport = format == 'm4a' || (extension == 'm4a' && tagging);
+    final passthrough = format == 'original' && probedExtension == 'm4a';
+
     final download = xmlyMap(task.settings['download']);
     final minimum = download['minimumFreeMiB'] ?? 512;
     if (minimum is! int) throw const XmlyException('invalid_space', '可用空间设置无效');
     final sourceSize = await File(source).length();
+    var reserve = sourceSize * 2;
+    if (coverEnabled && useNativeExport) {
+      reserve += 2 * _coverLimit;
+    }
     await _paths.checkRoot(
       task.rootDirectory,
       minimumFreeMiB: minimum,
-      reserveBytes: sourceSize * 2,
+      reserveBytes: reserve,
     );
-    final extension = await _iosExtension(source);
     final total =
         xmlyPositive(task.track.raw['totalCount']) ??
         xmlyPositive(task.track.raw['total']);
@@ -1202,7 +1257,11 @@ class MediaProcessor {
       totalTracks: total,
     );
     await Directory(p.dirname(target)).create(recursive: true);
-    final sourceDigest = await _fileHash(source, checkpoint);
+    final sourceDigest =
+        verifiedSourceDigest ?? await _fileHash(source, checkpoint);
+    final metadata = tagging && useNativeExport
+        ? _metadata(task, tags, total)
+        : const <String, String>{};
     final signature = sha256
         .convert(
           utf8.encode(
@@ -1212,15 +1271,16 @@ class MediaProcessor {
               'track': task.track.toJson(),
               'media': media,
               'tags': tags,
-              'iosOriginal': 1,
+              'iosNative': 3,
+              if (tagging && useNativeExport) 'metadataEncoding': 1,
               'source': sourceDigest,
             }),
           ),
         )
         .toString();
     final warnings = <String>[];
-    if (_boolean(tags, 'enabled', true) || _boolean(tags, 'cover', false)) {
-      warnings.add('iOS 当前版本仅保留原格式音频，未写入标签和封面');
+    if (tagging && !useNativeExport) {
+      warnings.add('当前原格式音频（.$extension）在 iOS 上未写入标签，如需标签可选择输出 M4A');
     }
     return _withOutputLock(() async {
       AppLog.instance.trace(
@@ -1257,7 +1317,7 @@ class MediaProcessor {
               return MediaResult(
                 path: candidate,
                 warnings: warnings,
-                probe: const <String, dynamic>{},
+                probe: input,
               );
             }
           } on _MediaCancelled {
@@ -1286,7 +1346,47 @@ class MediaProcessor {
       ).createTemp(DownloadPaths.mediaTemporaryPrefix);
       try {
         final output = p.join(temporary.path, 'output.$extension');
-        await _copy(source, output, checkpoint);
+        Map<String, dynamic> outputProbe = input;
+        if (useNativeExport) {
+          String? cover;
+          if (coverEnabled && task.track.coverUrl != null) {
+            try {
+              cover = await _cover(
+                task.track.coverUrl!,
+                temporary.path,
+                checkpoint,
+              );
+            } on _MediaCancelled {
+              rethrow;
+            } catch (error, stack) {
+              AppLog.instance.write(
+                AppLogLevel.warning,
+                'media',
+                '下载或准备封面失败',
+                error: error,
+                stackTrace: stack,
+              );
+              warnings.add('封面嵌入失败，已保留音频和文字标签');
+              cover = null;
+            }
+          }
+          await IosPlatform.exportM4a(
+            sourcePath: source,
+            targetPath: output,
+            tags: metadata,
+            passthrough: passthrough,
+            coverPath: cover,
+          );
+          await checkpoint?.call();
+          outputProbe = await IosPlatform.probeAudio(output);
+          if (probedDuration > 0 &&
+              probedDuration - _duration(outputProbe) >
+                  math.max(5.0, probedDuration * 0.05)) {
+            throw const XmlyException('media_validation', '输出音频时长异常，已保留下载缓存');
+          }
+        } else {
+          await _copy(source, output, checkpoint);
+        }
         final digest = await _fileHash(output, checkpoint);
         final manifest = File(p.join(temporary.path, 'manifest.json'));
         await manifest.writeAsString(
@@ -1323,7 +1423,7 @@ class MediaProcessor {
         return MediaResult(
           path: destination,
           warnings: warnings,
-          probe: const <String, dynamic>{},
+          probe: outputProbe,
         );
       } finally {
         try {
@@ -1521,14 +1621,28 @@ class MediaProcessor {
             bytes[0] == 255 &&
             bytes[1] == 216 &&
             bytes[2] == 255;
-        if (!png && !jpeg) throw const FormatException('Invalid cover image');
+        final webp =
+            Platform.isIOS &&
+            bytes.length >= 12 &&
+            bytes[0] == 82 &&
+            bytes[1] == 73 &&
+            bytes[2] == 70 &&
+            bytes[3] == 70 &&
+            bytes[8] == 87 &&
+            bytes[9] == 69 &&
+            bytes[10] == 66 &&
+            bytes[11] == 80;
+        if (!png && !jpeg && !webp) {
+          throw const FormatException('Invalid cover image');
+        }
         diagnostic
           ..responseByteCount = bytes.length
           ..succeeded();
         // The network attempt is complete; local file failures are not HTTP errors.
         diagnostic = null;
         await checkpoint?.call();
-        final file = File(p.join(directory, png ? 'cover.png' : 'cover.jpg'));
+        final ext = png ? 'png' : jpeg ? 'jpg' : 'webp';
+        final file = File(p.join(directory, 'cover.$ext'));
         await file.writeAsBytes(bytes, flush: true);
         return file.path;
       } catch (error, stack) {

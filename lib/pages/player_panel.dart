@@ -12,6 +12,7 @@ import '../common/widgets/app_header.dart';
 import '../common/widgets/app_icon.dart';
 import '../common/widgets/app_tab_button.dart';
 import '../common/widgets/confirmation_dialog.dart';
+import '../common/widgets/cover_danmaku.dart';
 import '../common/widgets/logged_network_image.dart';
 import '../common/widgets/local_panel.dart';
 import '../common/widgets/playback_action_button.dart';
@@ -372,6 +373,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
     skipTraversal: true,
   );
   bool _busy = false, _cancelling = false;
+  bool _queueSheetOpen = false;
   double? _dragPosition;
   int? _dragEpoch;
   String? _error;
@@ -810,6 +812,13 @@ class _PlayerPanelState extends State<PlayerPanel> {
         }
       }
     });
+  }
+
+  void _openCommentsTab() {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_PlayerPanelState._openCommentsTab',
+    );
+    _selectPage(2);
   }
 
   void _selectPage(int page) {
@@ -1799,6 +1808,20 @@ class _PlayerPanelState extends State<PlayerPanel> {
     );
   }
 
+  static bool _notBottomSheet(Route<dynamic> route) {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_PlayerPanelState._notBottomSheet',
+    );
+    return route is! ModalBottomSheetRoute;
+  }
+
+  void _onQueueSheetClosed() {
+    AppLog.instance.trace(
+      'lib/pages/player_panel.dart::_PlayerPanelState._onQueueSheetClosed',
+    );
+    _queueSheetOpen = false;
+  }
+
   void _queue() {
     AppLog.instance.trace(
       "lib/pages/player_panel.dart::_PlayerPanelState._queue",
@@ -1808,6 +1831,11 @@ class _PlayerPanelState extends State<PlayerPanel> {
       _selectPage(3);
       return;
     }
+    if (_queueSheetOpen) {
+      _navigator.popUntil(_notBottomSheet);
+      return;
+    }
+    _queueSheetOpen = true;
     showLocalPanel<void>(
       context: _navigator.context,
       title: '播放列表',
@@ -1822,7 +1850,7 @@ class _PlayerPanelState extends State<PlayerPanel> {
           runtime: _runtime,
         );
       },
-    );
+    ).whenComplete(_onQueueSheetClosed);
   }
 
   Widget _cover(String? url, double size, {bool small = false}) {
@@ -2904,7 +2932,17 @@ class _PlayerPanelState extends State<PlayerPanel> {
                                         if (!compact) ...[
                                           KeyedSubtree(
                                             key: const ValueKey('playerCover'),
-                                            child: _cover(coverUrl, coverSize),
+                                            child: CoverDanmakuOverlay(
+                                              runtime: _runtime,
+                                              track: track,
+                                              playing: player.playing,
+                                              size: coverSize,
+                                              onOpenComments: _openCommentsTab,
+                                              child: _cover(
+                                                coverUrl,
+                                                coverSize,
+                                              ),
+                                            ),
                                           ),
                                           const SizedBox(height: 24),
                                         ],

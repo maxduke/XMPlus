@@ -60,6 +60,7 @@ final _positions = Expando<_QueuePosition>();
 
 class _QueuePosition {
   String? trackId;
+  String? playingTrackId;
   double fraction = 0;
 }
 
@@ -99,16 +100,21 @@ class _PlayerQueuePanelState extends State<PlayerQueuePanel> {
     );
     if (_scroll != null) return;
     _tracks = widget.runtime.player.queue;
+    final currentId = widget.runtime.player.current?.id;
+    final samePlaying =
+        currentId != null && currentId == _position.playingTrackId;
     final anchor = _tracks.indexWhere((track) {
       AppLog.instance.trace(
         "lib/pages/player_queue_panel.dart::_PlayerQueuePanelState.didChangeDependencies.closure#1",
       );
       return track.id == _position.trackId;
     });
-    final index = anchor >= 0 ? anchor : widget.runtime.player.cursor;
+    final useSaved = samePlaying && anchor >= 0;
+    final index = useSaved ? anchor : widget.runtime.player.cursor;
+    _position.playingTrackId = currentId;
     _scroll = ScrollController(
       initialScrollOffset:
-          (math.max(0, index) + (anchor >= 0 ? _position.fraction : 0)) *
+          (math.max(0, index) + (useSaved ? _position.fraction : 0)) *
           _rowExtent,
       keepScrollOffset: false,
     )..addListener(_remember);

@@ -74,6 +74,10 @@ jobs:
         run: python3 tool/ios/configure_ios.py
       - name: Resolve locked dependencies
         run: flutter pub get --enforce-lockfile
+      - name: Strip unused iOS assets and media_kit binaries
+        run: |
+          python3 tool/ios/configure_ios.py --strip-media-kit --strip-fonts
+          flutter pub get --offline
       - name: Check method trace coverage
         run: dart --disable-dart-dev --packages=.dart_tool/package_config.json tool/check_method_trace.dart
       - name: Analyze Dart code
@@ -102,6 +106,11 @@ jobs:
           test -s "build/ios/${ipa_name}"
           (cd build/ios && shasum -a 256 "${ipa_name}" > SHA256SUMS-IOS)
           ls -lh "build/ios/${ipa_name}"
+      - name: Audit unsigned IPA
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_BUILD: ${{ steps.version.outputs.build }}
+        run: bash tool/ios/audit_ipa.sh "build/ios/XMPlus-${APP_VERSION}-b${APP_BUILD}-ios-arm64-unsigned.ipa"
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v6
         with:

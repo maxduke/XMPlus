@@ -6,12 +6,15 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 IOS_DIR = ROOT / 'ios'
 RUNNER_DIR = IOS_DIR / 'Runner'
 SWIFT_PLUGIN = Path(__file__).resolve().with_name('XmplusPlatformPlugin.swift')
+AUDIO_PLUGIN = Path(__file__).resolve().with_name('IosAudioHandler.swift')
+MEDIA_PLUGIN = Path(__file__).resolve().with_name('IosMediaHandler.swift')
 
 
 def patch_app_delegate() -> None:
@@ -20,6 +23,8 @@ def patch_app_delegate() -> None:
         raise SystemExit(f'Missing {app_delegate}')
     source = app_delegate.read_text(encoding='utf-8')
     plugin_code = SWIFT_PLUGIN.read_text(encoding='utf-8')
+    audio_code = AUDIO_PLUGIN.read_text(encoding='utf-8')
+    media_code = MEDIA_PLUGIN.read_text(encoding='utf-8')
 
     if 'XmplusPlatformPlugin' in source:
         return
@@ -46,6 +51,10 @@ def patch_app_delegate() -> None:
     else:
         raise SystemExit('Could not find GeneratedPluginRegistrant.register call in AppDelegate.swift')
 
+    if 'import AudioToolbox' not in source:
+        source = 'import AudioToolbox\n' + source
+    if 'import AVFoundation' not in source:
+        source = 'import AVFoundation\n' + source
     if 'import CryptoKit' not in source:
         source = 'import CryptoKit\n' + source
     if 'import UIKit' not in source:
@@ -53,7 +62,16 @@ def patch_app_delegate() -> None:
     if 'import Flutter' not in source:
         source = 'import Flutter\n' + source
 
-    source = source.rstrip() + '\n\n' + plugin_code.strip() + '\n'
+    source = (
+        source.rstrip()
+        + '\n\n'
+        + plugin_code.strip()
+        + '\n\n'
+        + audio_code.strip()
+        + '\n\n'
+        + media_code.strip()
+        + '\n'
+    )
     app_delegate.write_text(source, encoding='utf-8')
 
 
@@ -214,7 +232,54 @@ def generate_app_icons() -> None:
         )
 
 
+def strip_media_kit_libs_audio() -> None:
+    pubspec = ROOT / 'pubspec.yaml'
+    text = pubspec.read_bytes().decode('utf-8')
+    updated, count = re.subn(
+        r'^[ \t]*media_kit_libs_audio:[ \t]*[^\r\n]*\r?\n',
+        '',
+        text,
+        flags=re.M,
+    )
+    if count == 0:
+        print('media_kit_libs_audio not present in pubspec.yaml; nothing to strip.')
+        return
+    pubspec.write_bytes(updated.encode('utf-8'))
+    print(f'Stripped {count} media_kit_libs_audio entry from pubspec.yaml for iOS build.')
+
+
+def strip_bundled_fonts() -> None:
+    pubspec = ROOT / 'pubspec.yaml'
+    text = pubspec.read_bytes().decode('utf-8')
+    updated, fonts_count = re.subn(
+        r'^[ \t]{2}fonts:[ \t]*\r?\n(?:(?:[ \t]{4,}[^\r\n]*|[ \t]*)(?:\r?\n|$))*',
+        '',
+        text,
+        flags=re.M,
+    )
+    updated, lic_count = re.subn(
+        r'^[ \t]*-[ \t]*licenses/fonts/HarmonyOS_Sans_SC_LICENSE\.txt[ \t]*(?:\r?\n|$)',
+        '',
+        updated,
+        flags=re.M,
+    )
+    if fonts_count == 0 and lic_count == 0:
+        print('Bundled fonts not present in pubspec.yaml; nothing to strip.')
+        return
+    pubspec.write_bytes(updated.encode('utf-8'))
+    print(
+        f'Stripped {fonts_count} fonts block and {lic_count} font license entry from pubspec.yaml for iOS build.'
+    )
+
+
 def main() -> None:
+    args = sys.argv[1:]
+    if '--strip-media-kit' in args or '--strip-fonts' in args:
+        if '--strip-media-kit' in args:
+            strip_media_kit_libs_audio()
+        if '--strip-fonts' in args:
+            strip_bundled_fonts()
+        return
     if not IOS_DIR.is_dir():
         raise SystemExit(f'Missing generated {IOS_DIR} directory')
     deployment_target = detect_min_ios_target()

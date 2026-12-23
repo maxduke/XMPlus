@@ -735,6 +735,8 @@ class _MyAppState extends State<MyApp> with WindowListener {
         platform == TargetPlatform.android || platform == TargetPlatform.iOS;
     final route = mobile ? _playerRoutes.playerTransition : null;
     final blocked = _playerRoutes.current is PopupRoute || route != null;
+    final isModalSheet = _playerRoutes.current is ModalBottomSheetRoute;
+    final playerBlocked = (blocked && !isModalSheet) || route != null;
     final showNavigation =
         mobile &&
         _playerRoutes.shellVisible &&
@@ -745,11 +747,11 @@ class _MyAppState extends State<MyApp> with WindowListener {
       top: false,
       bottom: !showNavigation,
       child: ExcludeFocus(
-        excluding: blocked,
+        excluding: playerBlocked,
         child: ExcludeSemantics(
-          excluding: blocked,
+          excluding: playerBlocked,
           child: IgnorePointer(
-            ignoring: blocked,
+            ignoring: playerBlocked,
             child: PlayerPanel(
               key: _playerReturnTarget,
               runtime: widget.runtime,
@@ -760,6 +762,12 @@ class _MyAppState extends State<MyApp> with WindowListener {
                       AppLog.instance.trace(
                         'lib/app.dart::_MyAppState._buildPlayerLayout.closure#1',
                       );
+                      _navigator.currentState?.popUntil((r) {
+                        AppLog.instance.trace(
+                          'lib/app.dart::_MyAppState._buildPlayerLayout.closure#1.closure#1',
+                        );
+                        return r is! ModalBottomSheetRoute;
+                      });
                       _navigator.currentState?.push(
                         PlayerPanelRoute(
                           runtime: widget.runtime,
@@ -803,7 +811,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
                 id: 'navigation',
                 child: Opacity(
                   opacity: route == null
-                      ? 1
+                      ? (blocked ? 0.45 : 1.0)
                       : (1 - route.expansion / 0.2).clamp(0.0, 1.0),
                   child: ExcludeFocus(
                     excluding: blocked,
