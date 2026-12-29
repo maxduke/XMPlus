@@ -38,7 +38,11 @@ class AppLog {
   static final _urlPrefix = RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*://');
   static final _formPrefix = RegExp(r'^[^=&\s]+=');
   static final _cookieHeader = RegExp(
-    r'\b(cookie2?|set-cookie)\s*:\s*[^\r\n]*',
+    r'\b(cookie2?|set-cookie|authorization|proxy-authorization|x-tk|x-api-key|x-auth-token|smskey|token)\s*:\s*[^\r\n]*',
+    caseSensitive: false,
+  );
+  static final _queryString = RegExp(
+    r"""(https?://[^\s?"'<>\\]+)\?[^\s"'<>\\]*""",
     caseSensitive: false,
   );
   static final _activeTemporaryFiles = <String>{};
@@ -937,7 +941,18 @@ class AppLog {
               tail.fold<int>(0, (sum, bytes) => sum + bytes.length);
           try {
             final committed = await _readLogTail(original, length, budget);
-            tail = [...committed, ...tail];
+            tail = [
+              ...const LineSplitter()
+                  .convert(
+                    utf8.decode(
+                      committed.expand((x) => x).toList(),
+                      allowMalformed: true,
+                    ),
+                  )
+                  .map(_exportRecord)
+                  .where((bytes) => bytes.isNotEmpty),
+              ...tail,
+            ];
           } catch (readError) {
             snapshotError =
                 '$snapshotError\n日志保留片段读取失败：${redact('$readError')}';
@@ -987,18 +1002,32 @@ class AppLog {
           firstSequence != null && int.parse(firstSequence.group(1)!) > 0;
       await frozen.create(exclusive: true);
       created = true;
+      await input.close();
+      input = null;
       output = await frozen.open(mode: FileMode.writeOnlyAppend);
-      await _copyLogRange(input, output, start, length);
+      final lines = source
+          .openRead(start, length)
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .transform(const LineSplitter());
+      final buffer = BytesBuilder(copy: false);
+      await for (final line in lines) {
+        final safe = _exportRecord(line);
+        if (safe.isEmpty) continue;
+        buffer.add(safe);
+        if (buffer.length >= batchBytes) {
+          await output.writeFrom(buffer.takeBytes());
+        }
+      }
+      if (buffer.isNotEmpty) await output.writeFrom(buffer.takeBytes());
+      final safeLength = await output.position();
       await output.flush();
       await output.close();
       output = null;
-      await input.close();
-      input = null;
       complete = true;
       return (
         path: frozen.path,
         originalPath: originalPath,
-        length: length - start,
+        length: safeLength,
         retainedTail: retainedTail,
       );
     } finally {
@@ -1039,9 +1068,41 @@ class AppLog {
   static String redactRaw(String text) =>
       _cleanText(text, HashSet<Object>.identity(), preserveJson: true);
 
-  static bool _cookieKey(String key) {
-    final lower = key.toLowerCase();
-    return lower == 'cookie' || lower == 'cookie2' || lower == 'set-cookie';
+  static bool _sensitiveKey(String key) {
+    final name = key.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+    return const {
+          'cookie2',
+          'smskey',
+          'xtk',
+          'auth',
+          'otp',
+          'mobile',
+          'phone',
+          'phonenumber',
+          'session',
+          'sessionkey',
+          'apikey',
+          'passcode',
+          'verificationcode',
+          'smscode',
+          'deviceid',
+          'ticket',
+        }.contains(name) ||
+        name.endsWith('cookie') ||
+        name.endsWith('authorization') ||
+        name.endsWith('token') ||
+        name.endsWith('password') ||
+        name.endsWith('secret');
+  }
+
+  static Uint8List _exportRecord(String line) {
+    try {
+      final item = jsonDecode(line);
+      if (item is! Map<String, dynamic>) return Uint8List(0);
+      return Uint8List.fromList(utf8.encode('${jsonEncode(redact(item))}\n'));
+    } on FormatException {
+      return Uint8List(0);
+    }
   }
 
   static Object? _redact(Object? value, Set<Object> visiting) {
@@ -1053,7 +1114,7 @@ class AppLog {
         if (value is Map) {
           return Map<String, Object?>.unmodifiable({
             for (final entry in value.entries)
-              '${entry.key}': _cookieKey('${entry.key}')
+              '${entry.key}': _sensitiveKey('${entry.key}')
                   ? cookieReplacement
                   : _redact(entry.value, visiting),
           });
@@ -1081,6 +1142,10 @@ class AppLog {
         // Not JSON: still clean header lines and embedded Cookie fields below.
       }
     }
+    text = text.replaceAllMapped(
+      _queryString,
+      (m) => '${m[1]}?[redacted]',
+    );
     // A form can contain JSON or header text in an encoded field value. Do not
     // mistake a URL query for a form or alter unrelated form values.
     if (!text.contains('\n') &&
@@ -1092,7 +1157,7 @@ class AppLog {
             final split = part.indexOf('=');
             if (split < 0) return part;
             try {
-              if (_cookieKey(
+              if (_sensitiveKey(
                 Uri.decodeQueryComponent(part.substring(0, split)),
               )) {
                 return '${part.substring(0, split + 1)}${Uri.encodeQueryComponent(cookieReplacement)}';
@@ -1154,7 +1219,7 @@ class AppLog {
         for (var layer = escapes; layer > 0; layer = (layer - 1) ~/ 2) {
           key = jsonDecode('"$key"') as String;
         }
-        if (!_cookieKey(jsonDecode(key) as String)) continue;
+        if (!_sensitiveKey(jsonDecode(key) as String)) continue;
       } on FormatException {
         continue;
       }
