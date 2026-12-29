@@ -12,12 +12,12 @@ on:
         description: 'macOS runner label'
         required: false
         type: choice
-        default: 'macos-15-intel'
+        default: 'macos-15'
         options:
-          - macos-15-intel
+          - macos-15
           - macos-latest
           - macos-26
-          - macos-15
+          - macos-15-intel
 
 env:
   PUB_HOSTED_URL: https://pub.dev
@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   build-unsigned:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
       build: ${{ steps.version.outputs.build }}
