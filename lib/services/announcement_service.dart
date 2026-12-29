@@ -1,7 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
-
-import 'package:dio/dio.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 import '../storage/app_storage.dart';
@@ -95,87 +91,24 @@ class AnnouncementService {
   }
 
   final AppStorage storage;
-  static const _url = 'https://xmplus.vivian-ancestor.cv/announcements.json';
-  static const _readKey = 'readAnnouncementIds';
-  final _http = Dio(
-    BaseOptions(
-      followRedirects: false,
-      responseType: ResponseType.plain,
-      headers: const {
-        'Accept': 'application/json',
-        'Cache-Control': 'no-cache',
-      },
-    ),
-  );
 
-  Future<List<Announcement>> fetch(Future<String?> installedVersion) {
+  // Remote startup announcements/promotions are disabled in this fork.
+  Future<List<Announcement>> fetch(Future<String?> installedVersion) async {
     AppLog.instance.trace(
       'lib/services/announcement_service.dart::AnnouncementService.fetch',
     );
-    return AppLog.instance.runWithErrorScope(() async {
-      AppLog.instance.trace(
-        'lib/services/announcement_service.dart::AnnouncementService.fetch.closure#1',
-      );
-      final cancel = CancelToken();
-      final timeout = Timer(const Duration(seconds: 6), cancel.cancel);
-      try {
-        final response = await _http.get<String>(_url, cancelToken: cancel);
-        final feed = jsonDecode(response.data ?? '');
-        if (feed is! List) throw const FormatException();
-        if (feed.isEmpty) return const <Announcement>[];
-        final version = await installedVersion;
-        final read = (storage.state['settings'] as Map)[_readKey];
-        return Announcement.pending(feed, version, {
-          if (read is List) ...read.whereType<String>(),
-        });
-      } on Exception catch (error) {
-        AppLog.instance.write(
-          AppLogLevel.warning,
-          'announcements',
-          '公告获取失败 (${error.runtimeType})',
-        );
-        return const <Announcement>[];
-      } finally {
-        timeout.cancel();
-      }
-    }, localOnly: true);
+    return const <Announcement>[];
   }
 
-  Future<void> acknowledge(Announcement announcement) {
+  Future<void> acknowledge(Announcement announcement) async {
     AppLog.instance.trace(
       'lib/services/announcement_service.dart::AnnouncementService.acknowledge',
     );
-    return AppLog.instance.runWithErrorScope(() async {
-      AppLog.instance.trace(
-        'lib/services/announcement_service.dart::AnnouncementService.acknowledge.closure#1',
-      );
-      if (!announcement.once) return;
-      try {
-        await storage.transaction((state) {
-          AppLog.instance.trace(
-            'lib/services/announcement_service.dart::AnnouncementService.acknowledge.closure#1.closure#1',
-          );
-          final settings = state['settings'] as Map;
-          final read = settings[_readKey];
-          settings[_readKey] = <String>[
-            if (read is List) ...read.whereType<String>(),
-            announcement.id,
-          ];
-        });
-      } on StorageException catch (error) {
-        AppLog.instance.write(
-          AppLogLevel.warning,
-          'announcements',
-          '公告已读状态保存失败 (${error.code})',
-        );
-      }
-    }, localOnly: true);
   }
 
   void dispose() {
     AppLog.instance.trace(
       'lib/services/announcement_service.dart::AnnouncementService.dispose',
     );
-    _http.close(force: true);
   }
 }
