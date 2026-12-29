@@ -796,11 +796,18 @@ class XmlyClient {
             origin,
             _retryAfter(response.headers.value('retry-after')),
           );
-        if (status == 401 || (status == 403 && authenticated)) {
+        if (status == 401) {
           if (authenticated) _expire();
+          throw XmlyException(
+            authenticated ? 'login_expired' : 'login_required',
+            authenticated ? '登录信息已失效，请重新登录' : '请先登录',
+            definitive: true,
+          );
+        }
+        if (status == 403) {
           throw const XmlyException(
-            'login_expired',
-            '登录信息已失效，请重新登录',
+            'permission_denied',
+            '本次请求被拒绝，请稍后重试',
             definitive: true,
           );
         }
