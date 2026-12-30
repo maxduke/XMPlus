@@ -548,7 +548,9 @@ class PlayerService {
             _recordFailure(failure, stack);
           }
           error = _message(failure);
-          if (failure is XmlyException && failure.code == 'paid_content') {
+          if (failure is XmlyException &&
+              (failure.code == 'paid_content' ||
+                  failure.code == 'audio_device')) {
             status = null;
             buffering = false;
           }
@@ -2320,14 +2322,31 @@ class PlayerService {
     return null;
   }
 
-  Future<AudioProxy> _playbackProxy() {
+  Future<AudioProxy> _playbackProxy() async {
     AppLog.instance.trace(
       "lib/services/player_service.dart::PlayerService._playbackProxy",
     );
 
     if (_closed) throw const DownloadStopped();
     final ready = _proxy;
-    if (ready != null) return Future.value(ready);
+    if (ready != null) {
+      if (await ready.isHealthy()) return ready;
+      if (identical(_proxy, ready)) {
+        _proxy = null;
+        AppLog.instance.write(
+          AppLogLevel.warning,
+          'audio_proxy',
+          'Local AudioProxy unhealthy; restarting listener',
+          localOnly: true,
+        );
+        try {
+          await ready.close();
+        } catch (_) {}
+      }
+    }
+    if (_closed) throw const DownloadStopped();
+    final current = _proxy;
+    if (current != null) return current;
     // Cancelled admissions can still finish alongside a newer preparation.
     // Keep one owner for their shared listener, including during shutdown.
     return _proxyOpening ??= () async {
@@ -3114,7 +3133,7 @@ class PlayerService {
           snapshot.stackTrace ?? StackTrace.current,
         );
       }
-      throw const XmlyException('audio_device', '音频播放失败');
+      throw XmlyException('audio_device', snapshot.error!);
     }
     // Billing captured the event at arrival; stale pre-seek positions must not
     // become fresh local/cloud progress when the command queue catches up.

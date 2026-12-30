@@ -1724,6 +1724,7 @@ class AudioProxy {
   final _keys = <AudioCache, String>{};
   final _random = Random.secure();
   bool _closed = false;
+  bool _broken = false;
   AudioProxy._(this._server, this._token) {
     AppLog.instance.trace("lib/services/audio_cache.dart::AudioProxy._");
   }
@@ -1742,14 +1743,71 @@ class AudioProxy {
       }),
     ).replaceAll('=', '');
     final proxy = AudioProxy._(server, token);
-    server.listen((request) {
-      AppLog.instance.trace(
-        "lib/services/audio_cache.dart::AudioProxy.start.closure#2",
-      );
+    server.listen(
+      (request) {
+        AppLog.instance.trace(
+          "lib/services/audio_cache.dart::AudioProxy.start.closure#2",
+        );
 
-      unawaited(proxy._serve(request));
-    });
+        unawaited(proxy._serve(request));
+      },
+      onError: (Object error, StackTrace stack) {
+        AppLog.instance.trace(
+          "lib/services/audio_cache.dart::AudioProxy.start.closure#3",
+        );
+
+        proxy._broken = true;
+        AppLog.instance.write(
+          AppLogLevel.warning,
+          'audio_proxy',
+          'Audio proxy listener failed',
+          error: error,
+          stackTrace: stack,
+          localOnly: true,
+        );
+      },
+      onDone: () {
+        AppLog.instance.trace(
+          "lib/services/audio_cache.dart::AudioProxy.start.closure#4",
+        );
+
+        proxy._broken = true;
+      },
+    );
     return proxy;
+  }
+
+  Future<bool> isHealthy() async {
+    AppLog.instance.trace(
+      "lib/services/audio_cache.dart::AudioProxy.isHealthy",
+    );
+    if (_closed || _broken) return false;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(milliseconds: 500);
+    try {
+      final request = await client
+          .getUrl(
+            Uri(
+              scheme: 'http',
+              host: '127.0.0.1',
+              port: _server.port,
+              path: '/$_token/ping',
+            ),
+          )
+          .timeout(const Duration(seconds: 1));
+      final response = await request.close().timeout(
+        const Duration(seconds: 1),
+      );
+      await response.drain<void>().timeout(const Duration(seconds: 1));
+      if (response.statusCode == HttpStatus.noContent) return true;
+      _broken = true;
+      return false;
+    } catch (_) {
+      _broken = true;
+      return false;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   Uri mount(AudioCache cache) {
@@ -1784,9 +1842,22 @@ class AudioProxy {
     if (key != null) _mounts.remove(key);
   }
 
-  Future<void> _serve(HttpRequest request) {
+  Future<void> _serve(HttpRequest request) async {
     AppLog.instance.trace("lib/services/audio_cache.dart::AudioProxy._serve");
-    return AppLog.instance.runWithErrorScope(() async {
+    final pingSegments = request.uri.pathSegments;
+    if (request.method == 'GET' &&
+        pingSegments.length == 2 &&
+        pingSegments[0] == _token &&
+        pingSegments[1] == 'ping' &&
+        !request.uri.hasQuery &&
+        request.headers.value('origin') == null) {
+      final response = request.response;
+      response.statusCode = HttpStatus.noContent;
+      response.contentLength = 0;
+      await response.close();
+      return;
+    }
+    return await AppLog.instance.runWithErrorScope(() async {
       AppLog.instance.trace(
         "lib/services/audio_cache.dart::AudioProxy._serve.closure#1",
       );

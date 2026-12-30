@@ -2,7 +2,9 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
   private static let methodChannelName = "teikengstudio.xmplus/audio"
   private static let eventChannelName = "teikengstudio.xmplus/audio-events"
 
-  private let player = AVPlayer()
+  private var player = AVPlayer()
+  private var volumeLevel: Float = 1
+  private var needsRebuild = false
   private var eventSink: FlutterEventSink?
   private var observations = [NSKeyValueObservation]()
   private var itemObservations = [NSKeyValueObservation]()
@@ -42,21 +44,30 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
     )
     eventChannel.setStreamHandler(self)
 
-    observations.append(
-      player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
-        DispatchQueue.main.async {
-          self?.emit()
+    attachPlayerObservers()
+
+    let center = NotificationCenter.default
+    notifications.append(
+      center.addObserver(
+        forName: AVAudioSession.mediaServicesWereResetNotification,
+        object: nil,
+        queue: .main
+      ) { [weak self] _ in
+        guard let self else {
+          return
+        }
+        self.ownsSession = false
+        self.interruptionRetry?.cancel()
+        self.interruptionRetry = nil
+        self.interrupted = false
+        let hadItem = self.player.currentItem != nil
+        self.reset(deactivate: false)
+        self.rebuildPlayer()
+        if hadItem {
+          self.emit(error: "系统音频服务已重置，请重试", detail: "mediaServicesWereReset")
         }
       }
     )
-    timeToken = player.addPeriodicTimeObserver(
-      forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
-      queue: .main
-    ) { [weak self] _ in
-      self?.emit()
-    }
-
-    let center = NotificationCenter.default
     notifications.append(
       center.addObserver(
         forName: AVAudioSession.interruptionNotification,
@@ -200,7 +211,8 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
         result(FlutterError(code: "bad_volume", message: "无效音量", details: nil))
         return
       }
-      player.volume = Float(value)
+      volumeLevel = Float(value)
+      player.volume = volumeLevel
       result(nil)
 
     case "close":
@@ -231,6 +243,9 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
     // Keep audio session active across episode transitions so locked-screen
     // background playback continues seamlessly to the next track.
     reset(deactivate: false)
+    if needsRebuild || player.status == .failed {
+      rebuildPlayer()
+    }
     self.epoch = epoch
     startPosition = position > 0 ? position : nil
     pendingSeekPosition = startPosition
@@ -251,7 +266,38 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
           }
         }
       },
+      item.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { [weak self, weak item] _, _ in
+        DispatchQueue.main.async {
+          guard let self, let item, self.player.currentItem === item else {
+            return
+          }
+          if item.isPlaybackLikelyToKeepUp {
+            self.startIfReady()
+            self.emit()
+          }
+        }
+      },
     ]
+    itemNotifications.append(
+      NotificationCenter.default.addObserver(
+        forName: .AVPlayerItemPlaybackStalled,
+        object: item,
+        queue: .main
+      ) { [weak self, weak item] _ in
+        guard let self, let item, self.player.currentItem === item else {
+          return
+        }
+        self.emit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self, weak item] in
+          guard let self, let item, self.player.currentItem === item else {
+            return
+          }
+          if item.isPlaybackLikelyToKeepUp {
+            self.startIfReady()
+          }
+        }
+      }
+    )
     itemNotifications.append(
       NotificationCenter.default.addObserver(
         forName: .AVPlayerItemDidPlayToEndTime,
@@ -272,18 +318,19 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
         forName: .AVPlayerItemFailedToPlayToEndTime,
         object: item,
         queue: .main
-      ) { [weak self, weak item] _ in
+      ) { [weak self, weak item] notice in
         guard let self, let item, self.player.currentItem === item else {
           return
         }
-        self.fail("音频读取中断，请重试")
+        let err = notice.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+        self.fail("音频读取中断，请重试", detail: self.describeError(item: item, overrideError: err))
       }
     )
     let timeout = DispatchWorkItem { [weak self, weak item] in
       guard let self, let item, self.player.currentItem === item else {
         return
       }
-      self.fail("载入音频超时，请重试")
+      self.fail("载入音频超时，请重试", detail: self.describeError(item: item))
     }
     loadingTimeout = timeout
     DispatchQueue.main.asyncAfter(deadline: .now() + 35, execute: timeout)
@@ -294,7 +341,7 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
       return
     }
     if item.status == .failed {
-      fail("载入音频失败")
+      fail("载入音频失败", detail: describeError(item: item))
       return
     }
     guard item.status == .readyToPlay else {
@@ -372,13 +419,62 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
     }
   }
 
-  private func pause(deactivate: Bool, error: String? = nil) {
+  private func attachPlayerObservers() {
+    observations.append(
+      player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+        DispatchQueue.main.async {
+          self?.emit()
+        }
+      }
+    )
+    timeToken = player.addPeriodicTimeObserver(
+      forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+      queue: .main
+    ) { [weak self] _ in
+      self?.emit()
+    }
+  }
+
+  private func rebuildPlayer() {
+    observations.removeAll()
+    if let timeToken {
+      player.removeTimeObserver(timeToken)
+      self.timeToken = nil
+    }
+    player.replaceCurrentItem(with: nil)
+    player = AVPlayer()
+    player.volume = volumeLevel
+    needsRebuild = false
+    attachPlayerObservers()
+  }
+
+  private func describeError(item: AVPlayerItem?, overrideError: Error? = nil) -> String {
+    var parts = [String]()
+    if let err = (overrideError ?? item?.error ?? player.error) as NSError? {
+      parts.append("\(err.domain)(\(err.code)): \(err.localizedDescription)")
+      if let underlying = err.userInfo[NSUnderlyingErrorKey] as? NSError {
+        parts.append("underlying=\(underlying.domain)(\(underlying.code)): \(underlying.localizedDescription)")
+      }
+    }
+    if let event = item?.errorLog()?.events.last {
+      let comment = event.errorComment ?? ""
+      parts.append("log=\(event.errorDomain)(\(event.errorStatusCode)) \(comment)".trimmingCharacters(in: .whitespaces))
+    }
+    if parts.isEmpty {
+      let itemStatus = item?.status.rawValue ?? -1
+      let waiting = player.reasonForWaitingToPlay?.rawValue ?? "none"
+      parts.append("playerStatus=\(player.status.rawValue) itemStatus=\(itemStatus) waiting=\(waiting)")
+    }
+    return parts.joined(separator: "; ")
+  }
+
+  private func pause(deactivate: Bool, error: String? = nil, detail: String? = nil) {
     wantsPlayback = false
     player.pause()
     if deactivate {
       releaseSession()
     }
-    emit(error: error)
+    emit(error: error, detail: detail)
   }
 
   private func releaseSession() {
@@ -475,15 +571,16 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
     }
   }
 
-  private func fail(_ message: String) {
+  private func fail(_ message: String, detail: String? = nil) {
     guard !itemFailed else {
       return
     }
     itemFailed = true
+    needsRebuild = true
     loadingTimeout?.cancel()
     loadingTimeout = nil
     pendingSeekPosition = nil
-    pause(deactivate: true, error: message)
+    pause(deactivate: true, error: message, detail: detail)
   }
 
   private func seconds(_ time: CMTime) -> Double {
@@ -491,7 +588,7 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
     return value.isFinite && value >= 0 ? value : 0
   }
 
-  private func emit(error: String? = nil) {
+  private func emit(error: String? = nil, detail: String? = nil) {
     guard let eventSink else {
       return
     }
@@ -515,6 +612,9 @@ final class IosAudioHandler: NSObject, FlutterStreamHandler {
     ]
     if let error {
       state["error"] = error
+      if let detail {
+        state["errorDetail"] = detail
+      }
     }
     eventSink(state)
   }
