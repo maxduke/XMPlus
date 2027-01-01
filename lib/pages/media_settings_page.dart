@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -319,14 +320,16 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
           }) as Map;
           media['format'] = _format;
           media['bitrateKbps'] = _bitrate;
-          for (final entry in {
-            'ffmpegPath': _ffmpeg.text.trim(),
-            'ffprobePath': _ffprobe.text.trim(),
-          }.entries) {
-            if (Platform.isAndroid || Platform.isIOS || entry.value.isEmpty) {
-              media.remove(entry.key);
-            } else {
-              media[entry.key] = entry.value;
+          if (!Platform.isAndroid && !Platform.isIOS) {
+            for (final entry in {
+              'ffmpegPath': _ffmpeg.text.trim(),
+              'ffprobePath': _ffprobe.text.trim(),
+            }.entries) {
+              if (entry.value.isEmpty) {
+                media.remove(entry.key);
+              } else {
+                media[entry.key] = entry.value;
+              }
             }
           }
           final tags = settings.putIfAbsent('tags', () {
@@ -434,7 +437,7 @@ class _MediaSettingsPageState extends State<MediaSettingsPage> {
                     AppLog.instance.trace(
                       "lib/pages/media_settings_page.dart::_MediaSettingsPageState._toolField.closure#2",
                     );
-                    _pick(controller, name);
+                    unawaited(_pick(controller, name));
                   },
             icon: const AppIcon(Icons.folder_open),
           ),

@@ -296,8 +296,8 @@ class MediaKitAudioDriver implements AudioDriver {
     });
   }
 
-  // Serialize Android device/session operations, including disposal. The returned
-  // future still reports command failures; only the queue tail handles its copy.
+  // Serialize device/session operations on every platform, including disposal.
+  // Command failures reach their caller; only the queue tail handles its copy.
   Future<void> _run(
     Future<void> Function() action, {
     required String operation,
@@ -307,9 +307,6 @@ class MediaKitAudioDriver implements AudioDriver {
       "lib/services/audio_driver.dart::MediaKitAudioDriver._run",
     );
 
-    if (!Platform.isAndroid && !Platform.isIOS) {
-      return _perform(operation, action, arguments);
-    }
     final result = _commands.then((_) async {
       AppLog.instance.trace(
         "lib/services/audio_driver.dart::MediaKitAudioDriver._run.closure#1",
@@ -386,7 +383,6 @@ class MediaKitAudioDriver implements AudioDriver {
     // Android 15+ can reject a new focus request while the app is in the
     // background. A user pause may keep an existing grant until playback ends.
     _retainFocusOnPause =
-        Platform.isAndroid &&
         (await DeviceInfoPlugin().androidInfo).version.sdkInt >= 35;
     if (_closed) return session;
     _session = session;
@@ -416,17 +412,13 @@ class MediaKitAudioDriver implements AudioDriver {
     );
 
     if (_closed) return;
-    // audio_session reports AVAudioSessionInterruptionType.began as `unknown`
-    // because iOS only supplies `shouldResume` when the interruption ends.
-    final permanentLoss =
-        event.type == AudioInterruptionType.unknown &&
-        (!Platform.isIOS || !event.begin);
-    _focusInterrupted = !Platform.isIOS && event.begin && !permanentLoss;
-    if (permanentLoss) _playRequested = false;
+    _focusInterrupted =
+        event.begin && event.type != AudioInterruptionType.unknown;
+    if (event.type == AudioInterruptionType.unknown) _playRequested = false;
     if (event.begin) {
       final resume =
           _playRequested &&
-          !permanentLoss &&
+          event.type != AudioInterruptionType.unknown &&
           (_player?.state.playing == true || _resumeIntent != null);
       final intent = ++_intent;
       _resumeIntent = resume ? intent : null;
@@ -438,18 +430,18 @@ class MediaKitAudioDriver implements AudioDriver {
         if (intent != _intent) return;
         await _player?.pause();
         _emit();
-        // Keep transient focus requests registered so the OS can send resume.
-        if (permanentLoss) await _releaseFocus();
+        // Keep transient focus requests registered so Android can send gain.
+        if (event.type == AudioInterruptionType.unknown) await _releaseFocus();
       });
     } else {
       final intent = _resumeIntent;
       _resumeIntent = null;
-      if (!permanentLoss && intent != null) {
+      if (event.type != AudioInterruptionType.unknown && intent != null) {
         _event('play', () {
           AppLog.instance.trace(
             "lib/services/audio_driver.dart::MediaKitAudioDriver._interrupt.closure#2",
           );
-          return _play(intent, retryAfterInterruption: true);
+          return _play(intent);
         });
       }
     }
@@ -465,32 +457,20 @@ class MediaKitAudioDriver implements AudioDriver {
     await _session?.setActive(false);
   }
 
-  Future<AudioPlayResult> _play(
-    int intent, {
-    bool retryAfterInterruption = false,
-  }) async {
+  Future<AudioPlayResult> _play(int intent) async {
     AppLog.instance.trace(
       "lib/services/audio_driver.dart::MediaKitAudioDriver._play",
     );
 
     final player = _player;
     if (player == null || !_canPlay(intent)) return AudioPlayResult.cancelled;
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (Platform.isAndroid) {
       final session = await _audioSession();
       if (!_canPlay(intent)) return AudioPlayResult.cancelled;
       // audio_session reuses an existing native request, including while a
       // call has temporarily taken its focus. Wait for gain in that case.
       final interrupted = _focusInterrupted;
-      var activated = !interrupted && await session.setActive(true);
-      if (!activated &&
-          !interrupted &&
-          retryAfterInterruption &&
-          Platform.isIOS) {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        if (!_canPlay(intent)) return AudioPlayResult.cancelled;
-        activated = await session.setActive(true);
-      }
-      if (!activated) {
+      if (interrupted || !await session.setActive(true)) {
         // audio_session caches even a denied request until it is abandoned.
         final current = _canPlay(intent);
         if (current) _cancelResume();
@@ -507,7 +487,7 @@ class MediaKitAudioDriver implements AudioDriver {
       if (!_canPlay(intent)) return AudioPlayResult.cancelled;
     }
     await player.play();
-    if ((Platform.isAndroid || Platform.isIOS) && !_canPlay(intent)) {
+    if (!_canPlay(intent)) {
       await player.pause();
       return AudioPlayResult.cancelled;
     }
