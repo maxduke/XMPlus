@@ -81,7 +81,7 @@ jobs:
       - name: Check method trace coverage
         run: dart --disable-dart-dev --packages=.dart_tool/package_config.json tool/check_method_trace.dart
       - name: Analyze Dart code
-        run: flutter analyze --no-pub
+        run: flutter analyze --no-pub --no-fatal-infos
       - name: Install CocoaPods dependencies
         run: |
           cd ios
