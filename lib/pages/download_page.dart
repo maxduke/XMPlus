@@ -3071,12 +3071,14 @@ class _DownloadPageState extends State<DownloadPage> {
                           AppLog.instance.trace(
                             "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#3",
                           );
-                          _run(() {
-                            AppLog.instance.trace(
-                              "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#3.closure#1",
-                            );
-                            return widget.runtime.pauseDownload(task.id);
-                          });
+                          unawaited(
+                            _run(() {
+                              AppLog.instance.trace(
+                                "lib/pages/download_page.dart::_DownloadPageState._taskCard.closure#3.closure#1",
+                              );
+                              return widget.runtime.pauseDownload(task.id);
+                            }),
+                          );
                         },
                   child: const Text('暂停'),
                 ),
@@ -3111,8 +3113,6 @@ class _DownloadPageState extends State<DownloadPage> {
         AdaptiveText(
           '${_bytes(task.receivedBytes)} / ${total == null ? "未知" : _bytes(total)} · ${_bytes(task.bytesPerSecond.round())}/s${remaining == null ? "" : " · 剩余 ${_formatEta(remaining)}"}',
         ),
-        if (task.retryAt != null)
-          AdaptiveText('下次重试 ${_formatClock(task.retryAt!)}'),
         if (task.actualQuality != null)
           AdaptiveText('实际音质：${task.actualQuality}'),
         if (task.warning != null)

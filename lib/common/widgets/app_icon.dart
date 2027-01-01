@@ -230,7 +230,6 @@ class _StaticIconPainter extends CustomPainter {
     required this.evenOddPath,
     required this.style,
     required this.color,
-    required this.paths,
     required this.shadows,
     required this.blendMode,
     required this.mirrored,

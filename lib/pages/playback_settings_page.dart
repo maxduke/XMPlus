@@ -899,7 +899,6 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                         );
                         final next = value - 1;
                         _integerDrafts[key] = '$next';
-                        _integerDraftRevision++;
                         unawaited(_save(key, next));
                       },
               ),
@@ -971,7 +970,6 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                         );
                         final next = value + 1;
                         _integerDrafts[key] = '$next';
-                        _integerDraftRevision++;
                         unawaited(_save(key, next));
                       },
               ),
@@ -996,7 +994,6 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                               'lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#6',
                             );
                             _integerDrafts[key] = '$seconds';
-                            _integerDraftRevision++;
                             unawaited(_save(key, seconds));
                           },
                     visualDensity: VisualDensity.compact,
