@@ -3271,14 +3271,6 @@ String _formatEta(int seconds) {
   return m == 0 ? '$h小时' : '$h小时$m分';
 }
 
-String _formatClock(DateTime time) {
-  AppLog.instance.trace("lib/pages/download_page.dart::_formatClock");
-  final local = time.toLocal();
-  final hh = local.hour.toString().padLeft(2, '0');
-  final mm = local.minute.toString().padLeft(2, '0');
-  return '$hh:$mm';
-}
-
 String _bytes(int value) {
   AppLog.instance.trace("lib/pages/download_page.dart::_bytes");
   return value < 1024
