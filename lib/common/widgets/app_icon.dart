@@ -43,7 +43,8 @@ class AppIcon extends Icon {
       );
     }
     final paused = _pausedShape(data);
-    if (paused == null && appIconPaths[data] == null) {
+    final paths = paused == null ? _pathsFor(data) : null;
+    if (paused == null && paths == null) {
       return super.build(context);
     }
     final iconColor = color ?? theme.color ?? IconThemeData.fallback().color!;
@@ -68,7 +69,7 @@ class AppIcon extends Icon {
                 )
               : CustomPaint(
                   painter: _StaticIconPainter(
-                    paths: _pathsFor(data),
+                    paths: paths!,
                     evenOddPath: _styleFor(data) == _VectorStyle.evenOddFill
                         ? _evenOddPathFor(data)
                         : null,
@@ -116,14 +117,14 @@ _VectorStyle _styleFor(IconData icon) {
 final _pathCache = <IconData, List<Path>>{};
 final _evenOddPathCache = <IconData, Path>{};
 
-List<Path> _pathsFor(IconData icon) {
+List<Path>? _pathsFor(IconData icon) {
   AppLog.instance.trace('lib/common/widgets/app_icon.dart::_pathsFor');
   final cached = _pathCache[icon];
   if (cached != null) return cached;
   final geometry = appIconPaths[icon];
-  assert(geometry != null, 'Missing AppIcon vector geometry for $icon');
+  if (geometry == null) return null;
   final paths = <Path>[];
-  for (final commands in geometry!) {
+  for (final commands in geometry) {
     final path = Path();
     var i = 0;
     while (i < commands.length) {
@@ -202,7 +203,7 @@ Path _evenOddPathFor(IconData icon) {
   final cached = _evenOddPathCache[icon];
   if (cached != null) return cached;
   final combined = Path()..fillType = PathFillType.evenOdd;
-  for (final part in _pathsFor(icon)) {
+  for (final part in _pathsFor(icon) ?? const <Path>[]) {
     combined.addPath(part, Offset.zero);
   }
   return _evenOddPathCache[icon] = combined;

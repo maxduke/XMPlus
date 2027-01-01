@@ -443,7 +443,7 @@ class _AlbumSearchPageState extends State<AlbumSearchPage> {
               AppLog.instance.trace(
                 "lib/pages/album_search_page.dart::_AlbumSearchPageState._tile.closure#1",
               );
-              _act(track, 'play');
+              unawaited(_act(track, 'play'));
             }
           : null,
       child: Padding(
@@ -560,7 +560,7 @@ class _AlbumSearchPageState extends State<AlbumSearchPage> {
                               AppLog.instance.trace(
                                 "lib/pages/album_search_page.dart::_AlbumSearchPageState._tile.closure#2",
                               );
-                              _act(track, action);
+                              unawaited(_act(track, action));
                             },
                             itemBuilder: (_) {
                               AppLog.instance.trace(
@@ -615,7 +615,7 @@ class _AlbumSearchPageState extends State<AlbumSearchPage> {
                   AppLog.instance.trace(
                     "lib/pages/album_search_page.dart::_AlbumSearchPageState._tail.closure#1",
                   );
-                  _load(_failedPage);
+                  unawaited(_load(_failedPage));
                 },
                 child: const Text('重试'),
               ),
@@ -633,7 +633,7 @@ class _AlbumSearchPageState extends State<AlbumSearchPage> {
           AppLog.instance.trace(
             "lib/pages/album_search_page.dart::_AlbumSearchPageState._tail.closure#2",
           );
-          _load(_page + 1);
+          unawaited(_load(_page + 1));
         },
         child: const Text('加载更多'),
       );

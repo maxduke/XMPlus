@@ -9,6 +9,7 @@ import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 import 'package:synchronized/synchronized.dart';
 
+import '../models/manuscript.dart';
 import '../models/xmly_models.dart';
 import '../services/app_log.dart';
 import '../services/network_retry.dart';
@@ -19,6 +20,7 @@ class XmlyClient {
   static final Map<String, _BalanceChanges> _balanceChanges = {};
   static final _readPolicyKey = Object();
   static final _paidAuthorizationKey = Object();
+  static final _manuscriptRequestKey = Object();
   static const mobile = 'https://mobile.ximalaya.com';
   static const cachedAlbumOrigin = 'https://mobwsa.ximalaya.com';
   static const searchOrigin = 'https://www.ximalaya.com';
@@ -36,7 +38,8 @@ class XmlyClient {
   final String quality;
   final Dio _dio;
   final Completer<void> _closeSignal = Completer<void>();
-  final Lock _resolveLock = Lock();
+  final Map<String, _ResolveLock> _resolveLocks = {};
+  final _quotaLock = Lock();
   final Map<String, DateTime> _cooldowns = {};
   final Map<String, Track> _metadata = {};
   final Map<String, Album> _albums = {};
@@ -181,9 +184,119 @@ class XmlyClient {
         path == '/front-vertical';
   }
 
+  static bool _manuscriptEndpoint(String method, String origin, String path) {
+    AppLog.instance.trace(
+      'lib/api/xmly_client.dart::XmlyClient._manuscriptEndpoint',
+    );
+    return method == 'GET' &&
+        origin == mobile &&
+        (path == '/mobile-track/richIntro' ||
+            RegExp(
+              r'^/mobile-playpage/playpage/tabs/v2/[1-9][0-9]{0,18}/ts-[0-9]+$',
+            ).hasMatch(path));
+  }
+
+  static bool _manuscriptCdnEndpoint(
+    String method,
+    String origin,
+    String path, {
+    String? originalPath,
+  }) {
+    AppLog.instance.trace(
+      'lib/api/xmly_client.dart::XmlyClient._manuscriptCdnEndpoint',
+    );
+    final uri = Uri.tryParse(origin);
+    if (method != 'GET' ||
+        uri == null ||
+        uri.scheme != 'https' ||
+        !uri.hasAuthority ||
+        uri.userInfo.isNotEmpty ||
+        origin != uri.origin) {
+      return false;
+    }
+    final context =
+        Zone.current[_manuscriptRequestKey]
+            as ({String originalPath, Uri uri})?;
+    originalPath ??= context?.originalPath;
+    if (uri.host.endsWith('.xmcdn.com')) {
+      return uri.port == 443 &&
+          RegExp(r'^/download/1\.0\.0/storages/[A-Za-z0-9_/-]+\.txt$')
+              .hasMatch(path) &&
+          (originalPath == null || path == originalPath);
+    }
+    return originalPath != null &&
+        uri.host.endsWith('.qrstuvwxyzab.com') &&
+        uri.port == 22443 &&
+        RegExp('^(?:/[A-Za-z0-9_-]+)?${RegExp.escape(originalPath)}\$')
+            .hasMatch(path);
+  }
+
+  static Uri _manuscriptUri(String value, {String? originalPath}) {
+    AppLog.instance.trace(
+      'lib/api/xmly_client.dart::XmlyClient._manuscriptUri',
+    );
+    final uri = Uri.tryParse(value);
+    if (value.length > 16384 ||
+        RegExp(r'[\x00-\x20]').hasMatch(value) ||
+        uri == null ||
+        uri.scheme != 'https' ||
+        !uri.hasAuthority ||
+        uri.hasFragment ||
+        uri.userInfo.isNotEmpty ||
+        !_manuscriptCdnEndpoint(
+          'GET',
+          uri.origin,
+          uri.path,
+          originalPath: originalPath,
+        )) {
+      throw const XmlyException('protocol', 'AI 文稿来源地址无效');
+    }
+    return uri;
+  }
+
+  Future<Map<String, dynamic>> _manuscriptBody(Uri initial) async {
+    AppLog.instance.trace(
+      'lib/api/xmly_client.dart::XmlyClient._manuscriptBody',
+    );
+    var uri = initial;
+    var redirects = 0;
+    while (true) {
+      final body = await runZoned(
+        () {
+          AppLog.instance.trace(
+            'lib/api/xmly_client.dart::XmlyClient._manuscriptBody.closure#1',
+          );
+          return request('GET', uri.origin, uri.path);
+        },
+        zoneValues: {
+          _manuscriptRequestKey: (originalPath: initial.path, uri: uri),
+        },
+      );
+      final location = body['redirect'];
+      if (location == null) return body;
+      if (location is! String || location.isEmpty || redirects++ >= 3) {
+        throw const XmlyException('protocol', 'AI 文稿重定向过多或无效');
+      }
+      try {
+        if (RegExp(r'[\x00-\x20]').hasMatch(location)) {
+          throw const FormatException();
+        }
+        uri = _manuscriptUri(
+          uri.resolve(location).toString(),
+          originalPath: initial.path,
+        );
+      } on FormatException catch (error) {
+        final failure = XmlyException('protocol', 'AI 文稿重定向地址无效');
+        AppLog.instance.linkError(failure, error);
+        throw failure;
+      }
+    }
+  }
+
   static bool _endpoint(String method, String origin, String path) {
     AppLog.instance.trace("lib/api/xmly_client.dart::XmlyClient._endpoint");
 
+    if (_manuscriptCdnEndpoint(method, origin, path)) return true;
     if (origin == cachedAlbumOrigin)
       return method == 'GET' && path == _historyQueryPath;
     if (origin == paidOrigin)
@@ -259,6 +372,7 @@ class XmlyClient {
               '/lite-mobile/like/v1/user-likes',
             ].contains(path) ||
             _playpageEndpoint(method, origin, path) ||
+            _manuscriptEndpoint(method, origin, path) ||
             _albumOverviewEndpoint(method, origin, path) ||
             RegExp(r'^/mobile/track/[1-9][0-9]{0,18}$').hasMatch(path) ||
             RegExp(
@@ -304,6 +418,23 @@ class XmlyClient {
     return method == 'GET' &&
         origin == welfare &&
         path == '/m-revision/common/anchor/queryAnchorTracksByPage';
+  }
+
+  static bool _publicRead(String method, String origin, String path) {
+    AppLog.instance.trace('lib/api/xmly_client.dart::XmlyClient._publicRead');
+    return method == 'GET' &&
+        origin == mobile &&
+        (path == _albumTracksPath ||
+            path == '/mobile/v1/album/info' ||
+            RegExp(r'^/mobile/track/[1-9][0-9]{0,18}$').hasMatch(path) ||
+            RegExp(r'^/lite-mobile/index/v1/(?:subPages|modules)/[0-9]+$')
+                .hasMatch(path) ||
+            RegExp(
+              r'^/album-mobile/album/similar/querySimilarAlbumList/ts-[0-9]+$',
+            ).hasMatch(path) ||
+            RegExp(r'^/fmobile-user/homePage/ts-[0-9]+$').hasMatch(path) ||
+            RegExp(r'^/mobile-user/v3/artist/(?:homepage|album)/ts-[0-9]+$')
+                .hasMatch(path));
   }
 
   static Duration _retryAfter(String? value) {
@@ -509,7 +640,9 @@ class XmlyClient {
           '签名请求地址不受支持',
           definitive: true,
         );
-      final authenticated = account && credentials != null;
+      final publicRead = _publicRead(method, origin, path);
+      var authenticated =
+          account && credentials != null && !(publicRead && _expired);
       if (authenticated) _requireAccount();
       if (signed && !authenticated)
         throw const XmlyException(
@@ -536,7 +669,7 @@ class XmlyClient {
         final until = _cooldowns[origin];
         if (until != null && until.isAfter(DateTime.now())) {
           final delay = until.difference(DateTime.now());
-          if (externallyRetried || policy?.rateLimitRetries == 0) {
+          if (!readOnly || externallyRetried || policy?.rateLimitRetries == 0) {
             throw XmlyException(
               'rate_limited',
               '请求过于频繁，请稍后重试',
@@ -636,6 +769,15 @@ class XmlyClient {
           }
         } on XmlyException catch (error) {
           if (_closed || policy?.stopped == true) diagnostic.cancelled(error);
+          if (authenticated &&
+              publicRead &&
+              const {
+                'login_expired',
+                'permission_denied',
+              }.contains(error.code)) {
+            authenticated = false;
+            continue;
+          }
           if (!readOnly || externallyRetried || error.code != 'rate_limited')
             rethrow;
           if (policy != null) {
@@ -671,14 +813,34 @@ class XmlyClient {
   ) async {
     AppLog.instance.trace("lib/api/xmly_client.dart::XmlyClient._attempt");
 
-    const responseLimit = _maxResponse;
+    // Quota reads may be retried after a cooldown; signatures are per attempt.
+    if (authenticated &&
+        method == 'POST' &&
+        origin == mobile &&
+        path == '/lite-mobile/audi/func/v1/config') {
+      final params = <String, String>{
+        'deviceId': credentials!.deviceId,
+        'timestamp': '${DateTime.now().millisecondsSinceEpoch}',
+        'uid': credentials!.uid,
+      };
+      final signature = XmlyCrypto.activitySignature(params);
+      params.remove('uid');
+      data = {...params, 'signature': signature};
+    }
+    // The CDN hex encoding doubles the bounded plaintext JSON size.
+    final responseLimit = _manuscriptCdnEndpoint(method, origin, path)
+        ? 2 * _maxResponse
+        : _maxResponse;
     late final limitError = XmlyException(
       'response_too_large',
       '响应超过 ${responseLimit ~/ (1024 * 1024)} MiB 上限',
     );
     final headers = <String, String>{
       'Accept': origin == collector ? '*/*' : 'application/json',
-      if (origin == collector || _albumOverviewEndpoint(method, origin, path))
+      if (origin == collector ||
+          _albumOverviewEndpoint(method, origin, path) ||
+          _manuscriptEndpoint(method, origin, path) ||
+          _manuscriptCdnEndpoint(method, origin, path))
         'User-Agent': 'ting_3.4.10.3(Android,30)',
       if (authenticated) 'Cookie': credentials!.cookie,
       if (authenticated && origin == searchOrigin) ...{
@@ -693,6 +855,15 @@ class XmlyClient {
               : null,
         ),
     };
+    final manuscriptRequest =
+        Zone.current[_manuscriptRequestKey]
+            as ({String originalPath, Uri uri})?;
+    final requestUrl =
+        manuscriptRequest != null &&
+            manuscriptRequest.uri.origin == origin &&
+            manuscriptRequest.uri.path == path
+        ? manuscriptRequest.uri.toString()
+        : '$origin$path';
     final options =
         Options(
           method: method,
@@ -713,7 +884,7 @@ class XmlyClient {
               : Headers.jsonContentType,
         ).compose(
           _dio.options,
-          '$origin$path',
+          requestUrl,
           queryParameters: query,
           data: data,
           cancelToken: cancel,
@@ -790,6 +961,15 @@ class XmlyClient {
           }
         }
       }
+      if (_manuscriptCdnEndpoint(method, origin, path) &&
+          const [301, 302, 303, 307, 308].contains(status)) {
+        final location = response.headers.value('location');
+        if (location == null || location.isEmpty) {
+          throw const XmlyException('protocol', 'AI 文稿重定向地址缺失');
+        }
+        diagnostic.succeeded();
+        return {'redirect': location};
+      }
       if (status != 200) {
         if (status == 429)
           _rateLimit(
@@ -829,14 +1009,20 @@ class XmlyClient {
       diagnostic.succeeded();
       Map<String, dynamic> payload;
       try {
-        final decoded = jsonDecode(
-          utf8.decode(responseBytes, allowMalformed: false),
-        );
+        final text = utf8.decode(responseBytes, allowMalformed: false);
+        // Signed manuscript CDN bodies are hex text, not API JSON envelopes.
+        // Keep them on the same bounded, cancellable, diagnosed retry path.
+        if (_manuscriptCdnEndpoint(method, origin, path)) {
+          return {'content': text};
+        }
+        final decoded = jsonDecode(text);
         if (decoded is! Map<String, dynamic>) throw const FormatException();
         payload = decoded;
       } catch (error, stack) {
         await diagnostic.fail(error, stack);
-        final failure = XmlyException('invalid_json', '接口返回无效 JSON');
+        final failure = _manuscriptCdnEndpoint(method, origin, path)
+            ? XmlyException('protocol', '文稿正文编码无效')
+            : XmlyException('invalid_json', '接口返回无效 JSON');
         AppLog.instance.linkError(failure, error);
         throw failure;
       }
@@ -892,6 +1078,43 @@ class XmlyClient {
         diagnostic.apiRejected = true;
         try {
           if (code == '429') _rateLimit(origin, const Duration(seconds: 30));
+          if (code == '500' &&
+              method == 'GET' &&
+              origin == searchOrigin &&
+              const {
+                '/revision/search',
+                '/revision/track/simple',
+              }.contains(path)) {
+            throw _RetryableStatus();
+          }
+          if (origin == mobile &&
+              path == '/fmobile-track/fmobile/track/v2/baseInfo' &&
+              code == '927') {
+            throw const XmlyException(
+              'region_restricted',
+              '所属地区暂时无版权',
+              definitive: true,
+            );
+          }
+          if (origin == mobile &&
+              code == '110' &&
+              RegExp(r'^/album-comment-mobile/album/comment/list/query/[0-9]+$')
+                  .hasMatch(path)) {
+            throw const XmlyException(
+              'reviews_unavailable',
+              '该专辑暂不支持评价',
+              definitive: true,
+            );
+          }
+          if (origin == mobile &&
+              code == '792' &&
+              path == '/subscribe/album-subscribe/and/ask-anchor-info') {
+            throw const XmlyException(
+              'subscription_limit',
+              '订阅专辑数已达上限，请先取消部分订阅',
+              definitive: true,
+            );
+          }
           if (method == 'POST' &&
               origin == mobile &&
               path == '/lite-mobile/audi/func/v1/config' &&
@@ -901,9 +1124,9 @@ class XmlyClient {
           }
           if (code == '401') {
             if (authenticated) _expire();
-            throw const XmlyException(
-              'login_expired',
-              '登录信息已失效，请重新登录',
+            throw XmlyException(
+              authenticated ? 'login_expired' : 'login_required',
+              authenticated ? '登录信息已失效，请重新登录' : '请先登录',
               definitive: true,
             );
           }
@@ -1368,6 +1591,7 @@ class XmlyClient {
     final first = (page - 1) * pageSize + 1;
     final last = min(page * pageSize, total);
     final values = data['list'] as List;
+    if (values.isEmpty) return const [];
     if (values.length == max(0, last - first + 1)) {
       return [
         for (var index = 0; index < values.length; index++)
@@ -1379,26 +1603,44 @@ class XmlyClient {
           },
       ];
     }
-    // A zero-row singleton proves an unavailable source slot. Server orderNo
-    // is request-relative after filtering, so only full child spans prove slots.
-    if (pageSize == 1) return const [];
+    // Filtered orderNo cannot prove source slots. Resolve only ambiguous spans;
+    // empty spans and full remaining suffixes need no further requests.
     var childSize = pageSize ~/ 2;
     while (pageSize % childSize != 0) {
       childSize--;
     }
     final resolved = <Map<String, dynamic>>[];
     for (var offset = first; offset <= last; offset += childSize) {
+      final remaining = values.length - resolved.length;
+      if (remaining == 0) break;
+      if (remaining == last - offset + 1) {
+        var position = offset;
+        for (var index = resolved.length; index < values.length; index++) {
+          resolved.add({
+            ...xmlyMap(values[index]),
+            'officialPosition': ascending ? position : total - position + 1,
+          });
+          position++;
+        }
+        break;
+      }
       final childPage = (offset - 1) ~/ childSize + 1;
-      final response = await request(
-        'GET',
-        mobile,
-        _albumTracksPath,
-        query: {...query, 'pageId': childPage, 'pageSize': childSize},
-        account: authenticated,
-      );
-      final child = _albumPageData(response, number, childPage, childSize);
-      if (_total(child['totalCount']) != total)
-        throw const XmlyException('catalogue_changed', '专辑总数已变化，请刷新重试');
+      final Map<String, dynamic> child;
+      if (offset + childSize > last) {
+        // Earlier children already account for every row outside this span.
+        child = {'totalCount': total, 'list': values.sublist(resolved.length)};
+      } else {
+        final response = await request(
+          'GET',
+          mobile,
+          _albumTracksPath,
+          query: {...query, 'pageId': childPage, 'pageSize': childSize},
+          account: authenticated,
+        );
+        child = _albumPageData(response, number, childPage, childSize);
+        if (_total(child['totalCount']) != total)
+          throw const XmlyException('catalogue_changed', '专辑总数已变化，请刷新重试');
+      }
       final rows = await _resolveAlbumPage(
         child,
         number,
@@ -1592,7 +1834,17 @@ class XmlyClient {
 
   Future<Quota> queryQuota() {
     AppLog.instance.trace("lib/api/xmly_client.dart::XmlyClient.queryQuota");
-    return _activity('config');
+    final requestedAt = DateTime.now();
+    return _quotaLock.synchronized(() async {
+      AppLog.instance.trace(
+        'lib/api/xmly_client.dart::XmlyClient.queryQuota.closure#1',
+      );
+      await _checkRead(Zone.current[_readPolicyKey] as _ReadPolicy?);
+      final cached = _quota;
+      if (cached != null && !cached.checkedAt.isBefore(requestedAt))
+        return cached;
+      return _activity('config');
+    });
   }
 
   Future<Quota> debitSeconds(int seconds) {
@@ -1696,37 +1948,87 @@ class XmlyClient {
     });
   }
 
-  /// Official sound manuscript only, never the track's promotional introduction.
-  /// Public web reads must not carry this client's mobile account credentials.
-  Future<String?> fetchManuscript(String trackId) async {
+  /// Prefer timed AI text for playback highlighting, otherwise publisher text.
+  /// Reuse this client's playback credentials for metadata and CDN reads.
+  Future<Manuscript?> fetchManuscript(String trackId) async {
     AppLog.instance.trace(
       "lib/api/xmly_client.dart::XmlyClient.fetchManuscript",
     );
 
     final number = xmlyIdentifier(trackId);
-    final response = await request(
+    final metadata = await request(
       'GET',
-      searchOrigin,
-      '/revision/track/simple',
-      account: false,
-      query: {'trackId': number},
+      mobile,
+      '/mobile-playpage/playpage/tabs/v2/$number/ts-${DateTime.now().millisecondsSinceEpoch}',
+      query: {
+        'device': 'android',
+        'showDocTabs': 1,
+        'isDefault': 0,
+        'showKnowLedgeTab': 0,
+      },
     );
-    final data = response['data'];
-    final info = data is Map ? data['trackInfo'] : null;
-    if (info is! Map) {
-      throw const XmlyException('protocol', '文稿响应格式无效');
+    final details = metadata['data'];
+    final playpage = details is Map ? details['playpage'] : null;
+    final tabs = details is Map ? details['tabList'] : null;
+    final mobileTrack = playpage is Map ? playpage['trackInfo'] : null;
+    if (playpage is! Map || tabs is! List || mobileTrack is! Map) {
+      throw const XmlyException('protocol', '文稿元数据格式无效');
     }
-    final track = xmlyMap(info);
-    if (track.containsKey('trackId') || track.containsKey('id')) {
-      _matchingId(track, number);
+    _matchingId(xmlyMap(mobileTrack), number);
+    var originalTab = false;
+    for (final tab in tabs) {
+      if (tab is! Map || tab['id'] is! int || tab['tab'] is! String) {
+        throw const XmlyException('protocol', '文稿标签格式无效');
+      }
+      if (tab['id'] == 2 && tab['tab'] == '文稿') originalTab = true;
     }
-    final lyric = track['lyric'], draft = track['draft'];
-    if ((lyric != null && lyric is! String) ||
-        (draft != null && draft is! String)) {
-      throw const XmlyException('protocol', '文稿内容格式无效');
+    final isDraft = mobileTrack['isDraft'];
+    if (isDraft != null && isDraft is! bool) {
+      throw const XmlyException('protocol', '原文稿标记格式无效');
     }
-    if (lyric is String && lyric.trim().isNotEmpty) return lyric;
-    return draft is String && draft.trim().isNotEmpty ? draft : null;
+
+    final doc = playpage['docInfo'];
+    if (doc != null && (doc is! Map || doc['docType'] is! int)) {
+      throw const XmlyException('protocol', 'AI 文稿元数据格式无效');
+    }
+    if (doc is Map && doc['docType'] == 5) {
+      final encryptedUrl = doc['docUrl'];
+      if (encryptedUrl is! String || encryptedUrl.isEmpty) {
+        throw const XmlyException('protocol', 'AI 文稿地址格式无效');
+      }
+      final uri = _manuscriptUri(XmlyCrypto.manuscriptUrl(encryptedUrl));
+      final body = await _manuscriptBody(uri);
+      final encryptedText = body['content'];
+      if (encryptedText is! String) {
+        throw const XmlyException('protocol', 'AI 文稿正文格式无效');
+      }
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(XmlyCrypto.manuscriptText(encryptedText));
+      } on FormatException catch (error) {
+        final failure = XmlyException('protocol', 'AI 文稿正文不是有效 JSON');
+        AppLog.instance.linkError(failure, error);
+        throw failure;
+      }
+      final timed = Manuscript.fromTimedJson(decoded);
+      if (timed != null) return timed;
+    }
+    // This endpoint also serves promotional intros. Only an explicit original
+    // manuscript tab AND isDraft opt in; never use arbitrary track intros.
+    if (originalTab && isDraft == true) {
+      final original = await request(
+        'GET',
+        mobile,
+        '/mobile-track/richIntro',
+        query: {'trackId': number},
+      );
+      final content = original['richIntro'];
+      if (content is! String) {
+        throw const XmlyException('protocol', '原文稿内容格式无效');
+      }
+      if (content.trim().isNotEmpty) return Manuscript(content: content);
+    }
+    return null;
   }
 
   Future<Track> track(String trackId, {bool force = false}) async {
@@ -2373,6 +2675,45 @@ class XmlyClient {
     return deadline;
   }
 
+  Future<T> _withResolveLock<T>(
+    String trackId,
+    Future<T> Function() action, {
+    bool Function()? isActive,
+  }) async {
+    AppLog.instance.trace(
+      'lib/api/xmly_client.dart::XmlyClient._withResolveLock',
+    );
+    final number = xmlyIdentifier(trackId);
+    final gate = _resolveLocks.putIfAbsent(number, _ResolveLock.new);
+    gate.users++;
+    final inherited = Zone.current[_readPolicyKey] as _ReadPolicy?;
+    try {
+      return await withReadPolicy(
+        () {
+          AppLog.instance.trace(
+            'lib/api/xmly_client.dart::XmlyClient._withResolveLock.closure#1',
+          );
+          return gate.lock.synchronized(action);
+        },
+        rateLimitRetries: inherited?.rateLimitRetries ?? 0,
+        minimumRateLimitDelay:
+            inherited?.minimumRateLimitDelay ?? Duration.zero,
+        cancelled: inherited?.cancelled,
+        checkpoint: () async {
+          AppLog.instance.trace(
+            'lib/api/xmly_client.dart::XmlyClient._withResolveLock.closure#2',
+          );
+          await _checkRead(inherited);
+          if (isActive != null && !isActive()) {
+            throw const XmlyException('cache_source_changed', '音频来源已变化');
+          }
+        },
+      );
+    } finally {
+      if (--gate.users == 0) _resolveLocks.remove(number);
+    }
+  }
+
   Future<ResolvedAudio> resolve(
     String trackId, {
     bool force = false,
@@ -2400,7 +2741,7 @@ class XmlyClient {
       AppLog.instance.trace(
         "lib/api/xmly_client.dart::XmlyClient.resolve.closure#1",
       );
-      return _resolveLock.synchronized(() async {
+      return _withResolveLock(trackId, () async {
         AppLog.instance.trace(
           "lib/api/xmly_client.dart::XmlyClient.resolve.closure#1.closure#1",
         );
@@ -2424,7 +2765,7 @@ class XmlyClient {
               rethrow;
           }
         }
-      });
+      }, isActive: isActive);
     });
   }
 
@@ -2438,7 +2779,7 @@ class XmlyClient {
       AppLog.instance.trace(
         "lib/api/xmly_client.dart::XmlyClient.cachedPrepaidAudio.closure#1",
       );
-      return _resolveLock.synchronized(() async {
+      return _withResolveLock(trackId, () async {
         AppLog.instance.trace(
           "lib/api/xmly_client.dart::XmlyClient.cachedPrepaidAudio.closure#1.closure#1",
         );
@@ -2519,6 +2860,7 @@ class XmlyClient {
     await _urlCacheReady;
     if (_closed)
       throw const XmlyException('client_closed', '连接已关闭', definitive: true);
+    Map<String, dynamic>? cachedInfo;
     if (preferCached &&
         !force &&
         !_expired &&
@@ -2535,23 +2877,28 @@ class XmlyClient {
             (entry.deadline != null &&
                 !entry.deadline!.isAfter(DateTime.now())))
           continue;
-        final track = entry.authorizedTrack!;
+        var track = entry.authorizedTrack!;
         if ((credentials == null && entry.requiresReward!) ||
             (!entry.requiresReward! &&
-                track.isPaid != false &&
+                track.isPaid == true &&
                 track.isAuthorized != true))
           continue;
         if (entry.requiresReward!) {
           _requireAccount();
-          final quota = await queryQuota();
-          if (!quota.newDevice && quota.remainingSeconds <= 0)
-            throw const XmlyException(
-              'insufficient_quota',
-              '听时不足，请前往官方 App 获取听时',
-              definitive: true,
-            );
+          cachedInfo ??= await _info(number);
+          _matchingId(cachedInfo, number);
+          track = _withCatalogueMetadata(Track.fromApi(cachedInfo));
+          // A past quota authorization cannot classify a now-free/VIP track.
+          // Unknown flags also need fresh authority, never a listening debit.
+          if (track.isPaid != true ||
+              track.isAuthorized == true ||
+              cachedInfo['isPreview'] == true ||
+              cachedInfo['isTrial'] == true)
+            break;
+          // Playback start and download prepay check the balance in UsageLedger.
+          // Reusing this verified lease does not obtain another authorization.
         }
-        // Revocation/expiry while awaiting quota must win over this lease.
+        // Revocation/expiry during metadata refresh must win over this lease.
         if (_closed ||
             _expired ||
             (credentials != null && !accountAvailable) ||
@@ -2564,20 +2911,20 @@ class XmlyClient {
         return await _resolvedAudio(entry, track, entry.requiresReward!);
       }
     }
-    var info = await _info(number);
+    var info = cachedInfo ?? await _info(number);
     _matchingId(info, number);
     final officiallyPaid = (info['isPaid'] ?? info['is_paid']) == true;
     Quota? reward;
-    if ((info['isPaid'] ?? info['is_paid']) != false &&
-        info['isAuthorized'] != true) {
+    if (officiallyPaid && info['isAuthorized'] != true) {
       _requireAccount();
-      reward = await queryQuota();
-      if (!reward.newDevice && reward.remainingSeconds <= 0)
-        throw const XmlyException(
-          'insufficient_quota',
-          '听时不足，请前往官方 App 获取听时',
-          definitive: true,
+      try {
+        reward = await AppLog.instance.runWithErrorScope(
+          queryQuota,
+          localOnly: true,
         );
+      } catch (_) {
+        reward = null;
+      }
       info = await runZoned(() {
         AppLog.instance.trace(
           'lib/api/xmly_client.dart::XmlyClient._resolveOnce.closure#1',
@@ -2644,7 +2991,7 @@ class XmlyClient {
     }
     if (candidates.isEmpty &&
         accountAvailable &&
-        (info['isPaid'] ?? info['is_paid']) != false) {
+        (info['isPaid'] ?? info['is_paid']) == true) {
       // Classify known paid refusals before the request's logging boundary.
       final paid = await runZoned(
         () async {
@@ -2972,7 +3319,12 @@ class XmlyClient {
             await _retryWait(server > minimum ? server : minimum, policy);
             continue;
           }
-          _invalidateLease(key, entry);
+          if (error is XmlyException &&
+              (error.code == 'invalid_media' ||
+                  error.code == 'media_http' &&
+                      const {404, 410}.contains(diagnostic.status))) {
+            _invalidateLease(key, entry);
+          }
           if (error is! XmlyException) diagnostic.transportError = '$error';
           await diagnostic.fail(
             error,
@@ -3082,6 +3434,11 @@ class _ReadPolicy {
   late final Future<void>? cancelled;
   final Future<void> Function()? checkpoint;
   bool stopped = false;
+}
+
+class _ResolveLock {
+  final lock = Lock();
+  int users = 0;
 }
 
 class _BalanceChanges {

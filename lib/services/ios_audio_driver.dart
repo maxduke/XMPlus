@@ -51,6 +51,21 @@ class IosAudioDriver implements AudioDriver {
         final position = state['position'];
         final duration = state['duration'];
         if (epoch is! int || position is! num || duration is! num) return;
+        final error = state['error'] as String?;
+        final detail = state['errorDetail'] as String?;
+        if (error != null) {
+          AppLog.instance.write(
+            AppLogLevel.warning,
+            'audio',
+            'iOS audio playback failed',
+            data: {
+              'epoch': epoch,
+              'error': error,
+              if (detail != null && detail.isNotEmpty) 'detail': detail,
+            },
+            localOnly: true,
+          );
+        }
         _events.add(
           AudioSnapshot(
             epoch: epoch,
@@ -59,7 +74,7 @@ class IosAudioDriver implements AudioDriver {
             completed: state['completed'] == true,
             position: position.toDouble(),
             duration: duration.toDouble(),
-            error: state['error'] as String?,
+            error: error,
           ),
         );
       },

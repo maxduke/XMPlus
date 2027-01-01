@@ -327,7 +327,6 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
   String? _historyResult;
   final Map<String, double> _drafts = {};
   final Map<String, String> _integerDrafts = {};
-  int _integerDraftRevision = 0;
   int _recommendationGeneration = 0;
   bool Function()? _recommendationCurrent;
   String? _skipResult;
@@ -674,7 +673,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                     AppLog.instance.trace(
                       "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._inherit.closure#1",
                     );
-                    _save(key, null);
+                    unawaited(_save(key, null));
                   },
             child: const Text('恢复继承全局'),
           )
@@ -832,7 +831,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                             AppLog.instance.trace(
                               "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._slider.closure#3",
                             );
-                            _save(key, speed);
+                            unawaited(_save(key, speed));
                           },
                   ),
               ],
@@ -898,15 +897,14 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                         AppLog.instance.trace(
                           "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#1",
                         );
-                        final next = current - 1;
+                        final next = value - 1;
                         _integerDrafts[key] = '$next';
-                        _integerDraftRevision++;
-                        _save(key, next);
+                        unawaited(_save(key, next));
                       },
               ),
               Expanded(
                 child: TextFormField(
-                  key: ValueKey('$key:$value:$_busy:$_integerDraftRevision'),
+                  key: ValueKey('$key:$value:$_busy'),
                   initialValue: _integerDrafts[key] ?? '$value',
                   enabled: !_busy,
                   textAlign: TextAlign.center,
@@ -925,12 +923,14 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                                 "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#2",
                               );
 
-                              _saveSeconds(
-                                key,
-                                title,
-                                _integerDrafts[key] ?? '$value',
-                                min,
-                                max,
+                              unawaited(
+                                _saveSeconds(
+                                  key,
+                                  title,
+                                  _integerDrafts[key] ?? '$value',
+                                  min,
+                                  max,
+                                ),
                               );
                             },
                       icon: const AppIcon(Icons.check_rounded),
@@ -955,7 +955,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                     AppLog.instance.trace(
                       "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#4",
                     );
-                    _saveSeconds(key, title, text, min, max);
+                    unawaited(_saveSeconds(key, title, text, min, max));
                   },
                 ),
               ),
@@ -968,10 +968,9 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                         AppLog.instance.trace(
                           "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#5",
                         );
-                        final next = current + 1;
+                        final next = value + 1;
                         _integerDrafts[key] = '$next';
-                        _integerDraftRevision++;
-                        _save(key, next);
+                        unawaited(_save(key, next));
                       },
               ),
             ],
@@ -995,7 +994,6 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                               'lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._number.closure#6',
                             );
                             _integerDrafts[key] = '$seconds';
-                            _integerDraftRevision++;
                             unawaited(_save(key, seconds));
                           },
                     visualDensity: VisualDensity.compact,
@@ -1031,7 +1029,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                   AppLog.instance.trace(
                     "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState._toggle.closure#1",
                   );
-                  _save(key, invert ? !next : next);
+                  unawaited(_save(key, invert ? !next : next));
                 },
         ),
         Padding(padding: const EdgeInsets.only(left: 16), child: _inherit(key)),
@@ -1463,7 +1461,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                                       AppLog.instance.trace(
                                         "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState.build.closure#1.closure#3",
                                       );
-                                      _save('loopMode', value);
+                                      unawaited(_save('loopMode', value));
                                     },
                             ),
                             _inherit('loopMode'),
@@ -1521,9 +1519,11 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                                   AppLog.instance.trace(
                                     "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState.build.closure#1.closure#4",
                                   );
-                                  _downloadOption(
-                                    'pauseDownloadWithPlayback',
-                                    value,
+                                  unawaited(
+                                    _downloadOption(
+                                      'pauseDownloadWithPlayback',
+                                      value,
+                                    ),
                                   );
                                 },
                         ),
@@ -1536,9 +1536,11 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                                   AppLog.instance.trace(
                                     "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState.build.closure#1.closure#5",
                                   );
-                                  _downloadOption(
-                                    'continueDownloadAfterSleep',
-                                    value,
+                                  unawaited(
+                                    _downloadOption(
+                                      'continueDownloadAfterSleep',
+                                      value,
+                                    ),
                                   );
                                 },
                         ),
@@ -1551,10 +1553,12 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                                   AppLog.instance.trace(
                                     "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState.build.closure#1.closure#6",
                                   );
-                                  showSleepTimerDialog(
-                                    context,
-                                    widget.runtime,
-                                    startTimer: false,
+                                  unawaited(
+                                    showSleepTimerDialog(
+                                      context,
+                                      widget.runtime,
+                                      startTimer: false,
+                                    ),
                                   );
                                 },
                         ),
@@ -1571,9 +1575,11 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                                     AppLog.instance.trace(
                                       "lib/pages/playback_settings_page.dart::_PlaybackSettingsPageState.build.closure#1.closure#7",
                                     );
-                                    showQuickPlaybackSettings(
-                                      context,
-                                      widget.runtime,
+                                    unawaited(
+                                      showQuickPlaybackSettings(
+                                        context,
+                                        widget.runtime,
+                                      ),
                                     );
                                   },
                       ),
